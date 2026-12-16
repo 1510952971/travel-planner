@@ -49,6 +49,18 @@
   color: var(--text);
   font-size: 0.9rem;
 }
+.settings-form-grid select,
+.ai-cfg-grid select,
+.config-meta-grid select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%2364748b' d='M2.2 4.2a.75.75 0 0 1 1.06 0L6 6.94l2.74-2.74a.75.75 0 1 1 1.06 1.06l-3.27 3.27a.75.75 0 0 1-1.06 0L2.2 5.26a.75.75 0 0 1 0-1.06z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  background-size: 12px 12px;
+  cursor: pointer;
+}
 @media (max-width: 640px) {
   .collab-auth-grid,
   .ai-cfg-grid,
@@ -66,18 +78,21 @@
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  z-index: 220;
+  z-index: 400;
   width: min(320px, 88vw);
   padding: 8px;
   border-radius: 18px;
-  background: var(--bg-elev);
-  backdrop-filter: var(--glass);
-  -webkit-backdrop-filter: var(--glass);
+  background: rgba(255, 255, 255, 0.97);
+  backdrop-filter: blur(20px) saturate(1.4);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
   border: 1px solid var(--border-hi);
-  box-shadow: var(--shadow-float);
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.18), 0 4px 12px rgba(37, 99, 235, 0.08);
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+[data-theme="dark"] .top-menu-popover {
+  background: rgba(15, 23, 42, 0.97);
 }
 .top-menu-popover.hidden {
   display: none;
@@ -159,6 +174,44 @@
 }
 .settings-check-row input {
   margin-top: 3px;
+}
+
+.guide-ai-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.export-preview-meta {
+  font-size: 0.82rem;
+  color: var(--muted);
+  margin: 0 0 10px;
+}
+
+.export-preview-frame {
+  width: 100%;
+  height: min(58vh, 520px);
+  border-radius: 14px;
+  border: 1px solid var(--border-hi);
+  background: #ffffff;
+}
+
+.export-preview-pre {
+  margin: 0;
+  max-height: min(58vh, 520px);
+  overflow: auto;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text);
 }
 .intel-toolbar, .intel-add-row, .collab-join-bar {
   display: flex;

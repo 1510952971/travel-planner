@@ -1479,7 +1479,7 @@ html.photo-mode .gacha-card::before {
   to { opacity: 1; transform: none; }
 }
 
-/* 顶栏：标题 + 操作（吸顶） */
+/* 顶栏：标题 + 操作（清爽融入背景，不遮挡下层或产生白条） */
 .workspace-top {
   flex: 0 0 auto;
   display: flex;
@@ -1488,16 +1488,10 @@ html.photo-mode .gacha-card::before {
   gap: 12px 16px;
   flex-wrap: wrap;
   min-width: 0;
-  padding: 4px 0 8px;
-  position: sticky;
-  top: 0;
-  z-index: 30;
-  background: linear-gradient(
-    to bottom,
-    var(--bg) 70%,
-    transparent
-  );
-  backdrop-filter: blur(8px);
+  padding: 2px 0 8px;
+  position: relative;
+  z-index: 120;
+  background: transparent;
 }
 
 .workspace-top .trip-title-input {

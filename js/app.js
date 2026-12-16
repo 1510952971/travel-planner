@@ -1687,18 +1687,6 @@
       state.activeId = snap.activeId || null;
       save();
       renderAll();
-    // 异步从 IndexedDB 校验/迁移大容量本地数据
-    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
-      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
-        if (Array.isArray(idbData.trips)) {
-          state.trips = idbData.trips.map((t) => normalizeTrip(t));
-          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
-        }
-        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
-        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
-        renderAll();
-      }).catch(() => {});
-    }
       scheduleMapRefresh(true);
       loadWeather(true);
       toast("已撤销");
@@ -1737,8 +1725,21 @@
     const ok = $("guide-import-ok");
     if (ok) ok.disabled = true;
     if (window.TravelGuideImport) {
+      const cfg = TravelGuideImport.getAiConfig ? TravelGuideImport.getAiConfig() : {};
+      const meta = TravelGuideImport.getProviderMeta ? TravelGuideImport.getProviderMeta(cfg.provider) : {};
+      const sumEl = $("guide-ai-summary");
+      if (sumEl) {
+        const ready = TravelGuideImport.hasAiConfigured && TravelGuideImport.hasAiConfigured();
+        sumEl.textContent = `当前模型：${meta.label || cfg.provider || "OpenAI"} · ${cfg.model || "未选"}（${
+          ready ? (cfg.requiresKey === false ? "免 Key 就绪" : "已就绪") : "未填 Key"
+        }）`;
+      }
       const keyIn = $("guide-ai-key");
-      if (keyIn) keyIn.value = TravelGuideImport.getApiKey() || "";
+      if (keyIn) {
+        keyIn.value = cfg.apiKey || "";
+        keyIn.placeholder =
+          cfg.requiresKey === false ? "本地 Ollama 无需填写 Key" : "留空则沿用「应用设置 → AI 大模型」配置";
+      }
       const useAi = $("guide-use-ai");
       if (useAi) {
         useAi.checked = TravelGuideImport.hasAiConfigured
@@ -1782,8 +1783,12 @@
     if (guideImportBusy) return;
     const GI = TravelGuideImport;
     const keyIn = $("guide-ai-key");
-    if (keyIn) GI.setApiKey(keyIn.value.trim());
-    const useAi = !!($("guide-use-ai") && $("guide-use-ai").checked && GI.getApiKey());
+    if (keyIn && keyIn.value.trim()) GI.setApiKey(keyIn.value.trim());
+    const useAi = !!(
+      $("guide-use-ai") &&
+      $("guide-use-ai").checked &&
+      (GI.hasAiConfigured ? GI.hasAiConfigured() : GI.getApiKey())
+    );
 
     const tab = activeGuideTab();
     let input = { type: "text", text: "", useAi, forceAi: useAi };
@@ -1874,18 +1879,6 @@
     closeGuideImportModal();
     showView();
     renderAll();
-    // 异步从 IndexedDB 校验/迁移大容量本地数据
-    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
-      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
-        if (Array.isArray(idbData.trips)) {
-          state.trips = idbData.trips.map((t) => normalizeTrip(t));
-          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
-        }
-        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
-        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
-        renderAll();
-      }).catch(() => {});
-    }
     scheduleMapRefresh(true);
     loadWeather(true);
     switchTab("days");
@@ -1963,6 +1956,14 @@
       $("guide-ai-key").addEventListener("change", () => {
         if (window.TravelGuideImport) {
           TravelGuideImport.setApiKey($("guide-ai-key").value.trim());
+        }
+      });
+    }
+    if ($("btn-guide-open-ai-cfg")) {
+      $("btn-guide-open-ai-cfg").addEventListener("click", () => {
+        closeGuideImportModal();
+        if (window.TravelIntelUI && TravelIntelUI.openAppSettingsModal) {
+          TravelIntelUI.openAppSettingsModal({ toast, activeTrip }, "ai");
         }
       });
     }
@@ -2230,6 +2231,11 @@
     const links = getNavLinksForActivity(act, day, t);
     if (!links.hasCoords && !place && !city) {
       toast("没有地点可导航");
+      return;
+    }
+    const pref = window.TravelMap && TravelMap.getMapPrefs ? TravelMap.getMapPrefs().navApp : "all";
+    if (pref && pref !== "all" && links[pref]) {
+      window.open(links[pref], "_blank", "noopener,noreferrer");
       return;
     }
     const preferChina = /[\u4e00-\u9fa5]/.test(place + city) && !/东京|京都|大阪|首尔|曼谷|新加坡|巴黎|伦敦|纽约|罗马/.test(city);
@@ -2627,18 +2633,6 @@
     $("gacha-deck").innerHTML = "";
     if (window.TravelLottie) TravelLottie.playSuccessOverlay();
     renderAll();
-    // 异步从 IndexedDB 校验/迁移大容量本地数据
-    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
-      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
-        if (Array.isArray(idbData.trips)) {
-          state.trips = idbData.trips.map((t) => normalizeTrip(t));
-          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
-        }
-        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
-        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
-        renderAll();
-      }).catch(() => {});
-    }
     switchTab("days");
     hapticOk();
     toast("已收藏 · 地图连线中");
@@ -2697,18 +2691,6 @@
         weatherCityFilter = "all";
         save();
         renderAll();
-    // 异步从 IndexedDB 校验/迁移大容量本地数据
-    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
-      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
-        if (Array.isArray(idbData.trips)) {
-          state.trips = idbData.trips.map((t) => normalizeTrip(t));
-          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
-        }
-        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
-        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
-        renderAll();
-      }).catch(() => {});
-    }
         loadWeather(true);
         scheduleMapRefresh(true);
         hapticLight();
@@ -3133,24 +3115,107 @@
     return lines.join("\n");
   }
 
+  function openExportPreview(opts) {
+    opts = opts || {};
+    const snapshot = String(opts.content || "");
+    const title = opts.title || "导出前预览";
+    const filename = opts.filename || "export.txt";
+    const mime = opts.mime || "text/plain;charset=utf-8";
+    const isHtml = !!opts.isHtml;
+    const isCopyOnly = !!opts.isCopyOnly;
+
+    let mask = $("export-preview-mask");
+    if (!mask) {
+      mask = document.createElement("div");
+      mask.id = "export-preview-mask";
+      mask.className = "modal-mask hidden";
+      mask.innerHTML =
+        `<div class="modal modal-wide" role="dialog" aria-labelledby="exp-prev-title">` +
+        `<div class="modal-head-row"><h2 id="exp-prev-title"></h2>` +
+        `<button type="button" class="btn btn-ghost btn-sm" id="exp-prev-x">关闭</button></div>` +
+        `<p class="export-preview-meta" id="exp-prev-meta"></p>` +
+        `<div id="exp-prev-slot"></div>` +
+        `<div class="modal-actions">` +
+        `<button type="button" class="btn btn-ghost" id="exp-prev-cancel">取消</button>` +
+        `<button type="button" class="btn btn-ghost" id="exp-prev-copy">📋 复制内容</button>` +
+        `<button type="button" class="btn btn-primary" id="exp-prev-ok">⬇️ 确认导出</button>` +
+        `</div></div>`;
+      document.body.appendChild(mask);
+      const closePrev = () => mask.classList.add("hidden");
+      mask.querySelector("#exp-prev-x").onclick = closePrev;
+      mask.querySelector("#exp-prev-cancel").onclick = closePrev;
+      mask.addEventListener("click", (e) => {
+        if (e.target === mask) closePrev();
+      });
+    }
+
+    mask.querySelector("#exp-prev-title").textContent = "导出预览 · " + title;
+    const kb = Math.max(1, Math.round((snapshot.length * 2) / 1024));
+    const lines = snapshot.split(/\r?\n/).length;
+    mask.querySelector("#exp-prev-meta").textContent = isCopyOnly
+      ? `共 ${snapshot.length} 字 · ${lines} 行（确认后复制到剪贴板）`
+      : `文件名：${filename} · 约 ${kb} KB · ${lines} 行（预览无误后再点击确认导出）`;
+
+    const slot = mask.querySelector("#exp-prev-slot");
+    slot.innerHTML = "";
+    if (isHtml) {
+      const iframe = document.createElement("iframe");
+      iframe.className = "export-preview-frame";
+      iframe.setAttribute("sandbox", "");
+      iframe.setAttribute("referrerpolicy", "no-referrer");
+      const safePreviewHtml = snapshot
+        .replace(/<script[\s\S]*?<\/script>/gi, "")
+        .replace(/<link[^>]+href=["']https?:\/\/[^"']+["'][^>]*>/gi, "");
+      iframe.srcdoc = safePreviewHtml;
+      slot.appendChild(iframe);
+    } else {
+      const pre = document.createElement("pre");
+      pre.className = "export-preview-pre";
+      pre.textContent = snapshot;
+      slot.appendChild(pre);
+    }
+
+    const okBtn = mask.querySelector("#exp-prev-ok");
+    const copyBtn = mask.querySelector("#exp-prev-copy");
+    okBtn.textContent = isCopyOnly ? "📋 确认复制" : "⬇️ 确认导出文件";
+    copyBtn.style.display = isCopyOnly ? "none" : "";
+
+    copyBtn.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(snapshot);
+        toast("已复制预览内容到剪贴板");
+      } catch (_) {
+        toast("复制失败，请手动在预览框内全选复制");
+      }
+    };
+    okBtn.onclick = async () => {
+      if (isCopyOnly) {
+        try {
+          await navigator.clipboard.writeText(snapshot);
+          toast("行程摘要已复制，可粘贴到微信");
+          hapticOk();
+        } catch (_) {
+          toast("复制失败，请手动复制");
+        }
+      } else if (window.TravelExport && TravelExport.downloadText) {
+        TravelExport.downloadText(filename, snapshot, mime);
+        if (opts.onAfterDownload) opts.onAfterDownload();
+        toast(opts.doneToast || "已导出 " + filename);
+        hapticOk();
+      }
+      mask.classList.add("hidden");
+    };
+
+    mask.classList.remove("hidden");
+  }
+
   async function copyShare(t) {
     const text = buildShareText(t);
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(text);
-      } else {
-        const ta = document.createElement("textarea");
-        ta.value = text;
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand("copy");
-        ta.remove();
-      }
-      toast("行程摘要已复制，可粘贴到微信");
-      hapticOk();
-    } catch (_) {
-      toast("复制失败，请改用导出 Markdown");
-    }
+    openExportPreview({
+      title: "文字摘要",
+      content: text,
+      isCopyOnly: true,
+    });
   }
 
   const NOTE_TPL = {
@@ -5095,18 +5160,6 @@
     save();
     closeWizard();
     renderAll();
-    // 异步从 IndexedDB 校验/迁移大容量本地数据
-    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
-      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
-        if (Array.isArray(idbData.trips)) {
-          state.trips = idbData.trips.map((t) => normalizeTrip(t));
-          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
-        }
-        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
-        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
-        renderAll();
-      }).catch(() => {});
-    }
     switchTab("days");
     hapticOk();
     toast("旅程已生成");
@@ -5119,18 +5172,6 @@
     state.openDays = { 0: true };
     save();
     renderAll();
-    // 异步从 IndexedDB 校验/迁移大容量本地数据
-    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
-      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
-        if (Array.isArray(idbData.trips)) {
-          state.trips = idbData.trips.map((t) => normalizeTrip(t));
-          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
-        }
-        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
-        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
-        renderAll();
-      }).catch(() => {});
-    }
     switchTab("overview");
     toast("空白画布");
   }
@@ -5168,18 +5209,6 @@
     touch(t);
     if (window.TravelLottie) TravelLottie.playSuccessOverlay();
     renderAll();
-    // 异步从 IndexedDB 校验/迁移大容量本地数据
-    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
-      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
-        if (Array.isArray(idbData.trips)) {
-          state.trips = idbData.trips.map((t) => normalizeTrip(t));
-          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
-        }
-        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
-        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
-        renderAll();
-      }).catch(() => {});
-    }
     switchTab("days");
     hapticOk();
     toast("已重抽");
@@ -5393,18 +5422,6 @@
         state.activeId = null;
         save();
         renderAll();
-    // 异步从 IndexedDB 校验/迁移大容量本地数据
-    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
-      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
-        if (Array.isArray(idbData.trips)) {
-          state.trips = idbData.trips.map((t) => normalizeTrip(t));
-          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
-        }
-        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
-        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
-        renderAll();
-      }).catch(() => {});
-    }
       }
       $("inspire-prompt").focus();
       toast("在首页输入心情，扭一下");
@@ -5473,18 +5490,6 @@
       state.activeId = state.trips[0] ? state.trips[0].id : null;
       save();
       renderAll();
-    // 异步从 IndexedDB 校验/迁移大容量本地数据
-    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
-      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
-        if (Array.isArray(idbData.trips)) {
-          state.trips = idbData.trips.map((t) => normalizeTrip(t));
-          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
-        }
-        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
-        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
-        renderAll();
-      }).catch(() => {});
-    }
       toast("已删除");
     });
     $("btn-export-all").addEventListener("click", () => {
@@ -5496,18 +5501,25 @@
               null,
               2
             );
-      if (window.TravelExport && TravelExport.downloadText) {
-        TravelExport.downloadText("travel-all.json", jsonText, "application/json");
-      } else {
-        downloadJson({ version: 2, trips: state.trips, rates: state.rates, gearList }, "travel-all.json");
-      }
-      toast("已导出完整备份（含器材库）");
+      openExportPreview({
+        title: "全量 JSON 备份（含器材库）",
+        filename: "travel-all.json",
+        mime: "application/json;charset=utf-8",
+        content: jsonText,
+        doneToast: "已导出完整备份（含器材库）",
+      });
     });
     $("btn-export-one").addEventListener("click", () => {
       const t = activeTrip();
       if (!t) return;
-      downloadJson({ trip: t }, "travel-one.json");
-      toast("已导出");
+      const safe = (t.title || "trip").replace(/[\\/:*?"<>|]/g, "_");
+      openExportPreview({
+        title: "单行程 JSON 备份",
+        filename: safe + ".json",
+        mime: "application/json;charset=utf-8",
+        content: JSON.stringify({ trip: t }, null, 2),
+        doneToast: "已导出 JSON 工程备份",
+      });
     });
     $("btn-print").addEventListener("click", () => window.print());
     $("btn-import").addEventListener("click", () => $("import-file").click());
@@ -5557,18 +5569,6 @@
           if (imported[0]) state.activeId = imported[0].id;
           save();
           renderAll();
-    // 异步从 IndexedDB 校验/迁移大容量本地数据
-    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
-      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
-        if (Array.isArray(idbData.trips)) {
-          state.trips = idbData.trips.map((t) => normalizeTrip(t));
-          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
-        }
-        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
-        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
-        renderAll();
-      }).catch(() => {});
-    }
           toast("导入成功（已防重复 ID）");
         } catch (err) {
           toast("导入失败：JSON 格式无效");
@@ -5799,18 +5799,6 @@
         save();
       });
       renderAll();
-    // 异步从 IndexedDB 校验/迁移大容量本地数据
-    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
-      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
-        if (Array.isArray(idbData.trips)) {
-          state.trips = idbData.trips.map((t) => normalizeTrip(t));
-          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
-        }
-        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
-        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
-        renderAll();
-      }).catch(() => {});
-    }
       scheduleMapRefresh(true);
       loadWeather(true);
       toast("已复制整段行程");
@@ -5828,13 +5816,13 @@
           return;
         }
         const safe = (t.title || "trip").replace(/[\\/:*?"<>|]/g, "_");
-        TravelExport.downloadText(
-          safe + ".ics",
-          TravelExport.tripToIcs(t),
-          "text/calendar;charset=utf-8"
-        );
-        toast("已导出日历 ICS");
-        hapticOk();
+        openExportPreview({
+          title: "系统日历 (.ics)",
+          filename: safe + ".ics",
+          mime: "text/calendar;charset=utf-8",
+          content: TravelExport.tripToIcs(t),
+          doneToast: "已导出日历 ICS",
+        });
       });
     }
 
@@ -6102,24 +6090,27 @@
       const t = activeTrip();
       if (!t || !window.TravelExport) return;
       const safe = (t.title || "trip").replace(/[\\/:*?"<>|]/g, "_");
-      TravelExport.downloadText(
-        safe + ".md",
-        TravelExport.tripToMarkdown(t),
-        "text/markdown;charset=utf-8"
-      );
-      toast("已导出 Markdown");
+      openExportPreview({
+        title: "Markdown 文档",
+        filename: safe + ".md",
+        mime: "text/markdown;charset=utf-8",
+        content: TravelExport.tripToMarkdown(t),
+        doneToast: "已导出 Markdown",
+      });
     });
 
     $("btn-export-html").addEventListener("click", () => {
       const t = activeTrip();
       if (!t || !window.TravelExport) return;
       const safe = (t.title || "trip").replace(/[\\/:*?"<>|]/g, "_");
-      TravelExport.downloadText(
-        safe + "-share.html",
-        TravelExport.tripToShareHtml(t),
-        "text/html;charset=utf-8"
-      );
-      toast("已导出分享页，可发给朋友打开");
+      openExportPreview({
+        title: "手机离线路书 (HTML)",
+        filename: safe + "-share.html",
+        mime: "text/html;charset=utf-8",
+        content: TravelExport.tripToShareHtml(t),
+        isHtml: true,
+        doneToast: "已导出手机离线路书，断网也可查",
+      });
     });
 
     $("btn-export-editorial").addEventListener("click", () => {
@@ -6133,13 +6124,15 @@
         )}</div>`;
       }
       const safe = (t.title || "trip").replace(/[\\/:*?"<>|]/g, "_");
-      TravelExport.downloadText(
-        safe + "-editorial.html",
-        TravelExport.tripToEditorialHtml(t, { lightHtml }),
-        "text/html;charset=utf-8"
-      );
-      shutterClick();
-      toast("摄影志已导出");
+      openExportPreview({
+        title: "摄影志图文画报",
+        filename: safe + "-editorial.html",
+        mime: "text/html;charset=utf-8",
+        content: TravelExport.tripToEditorialHtml(t, { lightHtml }),
+        isHtml: true,
+        onAfterDownload: () => shutterClick(),
+        doneToast: "摄影志已导出",
+      });
     });
 
     $("btn-copy-share").addEventListener("click", () => {
@@ -6381,18 +6374,6 @@
           if (!state.activeId) state.activeId = remoteTrip.id;
           save();
           renderAll();
-    // 异步从 IndexedDB 校验/迁移大容量本地数据
-    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
-      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
-        if (Array.isArray(idbData.trips)) {
-          state.trips = idbData.trips.map((t) => normalizeTrip(t));
-          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
-        }
-        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
-        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
-        renderAll();
-      }).catch(() => {});
-    }
         },
         onCloudTripsPulled: (cloudTrips) => {
           cloudTrips.forEach((ct) => {
@@ -6406,18 +6387,6 @@
           if (!state.activeId && state.trips[0]) state.activeId = state.trips[0].id;
           save();
           renderAll();
-    // 异步从 IndexedDB 校验/迁移大容量本地数据
-    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
-      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
-        if (Array.isArray(idbData.trips)) {
-          state.trips = idbData.trips.map((t) => normalizeTrip(t));
-          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
-        }
-        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
-        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
-        renderAll();
-      }).catch(() => {});
-    }
         },
         onWsTripUpdated: () => {
           if (window.TravelSyncClient) TravelSyncClient.pullCloudTrips();
@@ -6562,18 +6531,6 @@
         state.activeId = draft.id;
         save();
         renderAll();
-    // 异步从 IndexedDB 校验/迁移大容量本地数据
-    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
-      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
-        if (Array.isArray(idbData.trips)) {
-          state.trips = idbData.trips.map((t) => normalizeTrip(t));
-          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
-        }
-        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
-        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
-        renderAll();
-      }).catch(() => {});
-    }
         toast("已导入 ChatGPT 路书");
       },
     };

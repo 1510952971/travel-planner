@@ -301,39 +301,63 @@
           `</div>` +
           `<div class="modal-actions"><button type="button" class="btn btn-primary" id="set-save-appearance">保存外观设置</button></div>`;
       } else if (activeTab === "ai") {
+        const providers = (GI && GI.AI_PROVIDERS) || {};
+        const provOptions = Object.keys(providers)
+          .map((k) => `<option value="${k}">${providers[k].label}</option>`)
+          .join("");
         paneHtml =
           `<div class="settings-card">` +
-          `<h4>大模型 API 配置（仅存本机）</h4>` +
-          `<p class="hint-text">用于自然语言解析路线、智能导入乱序攻略文本与图片识别；不填 Key 也可直接用下方免 Key ChatGPT 闭环。</p>` +
+          `<h4>大模型 API 配置（按厂商隔离 · 仅存本机）</h4>` +
+          `<p class="hint-text">兼容 OpenAI、DeepSeek、Claude、Gemini、通义千问、智谱 GLM、Kimi、xAI、本地 Ollama（免 Key）及 OneAPI/OpenRouter 等兼容中转。</p>` +
           `<div class="ai-cfg-grid">` +
-          `<label>模型提供商<select id="ai-prov"><option value="openai">OpenAI / ChatGPT</option><option value="anthropic">Anthropic Claude</option><option value="gemini">Google Gemini</option><option value="deepseek">DeepSeek</option><option value="xai">xAI Grok</option><option value="custom">自定义 OpenAI 兼容中转</option></select></label>` +
-          `<label>Base URL<input id="ai-base" placeholder="留空使用官方默认" /></label>` +
-          `<label>模型 ID<input id="ai-model" placeholder="如 gpt-4o-mini / deepseek-chat" /></label>` +
-          `<label>API Key（仅存本机）<input id="ai-key" type="password" placeholder="sk-..." /></label>` +
+          `<label>模型提供商<select id="ai-prov">${provOptions}</select></label>` +
+          `<label>接口协议<select id="ai-proto"><option value="openai">OpenAI 兼容 (/chat/completions)</option><option value="anthropic">Anthropic Claude (/messages)</option><option value="gemini">Google Gemini (generateContent)</option></select></label>` +
+          `<label>Base URL<input id="ai-base" placeholder="官方默认或自定义中转地址" /></label>` +
+          `<label>模型 ID<input id="ai-model" placeholder="如 deepseek-chat / qwen-plus / claude-3-5-sonnet-latest" /></label>` +
+          `<label style="grid-column:1/-1">API Key（当前厂商独立存储；Ollama 本地可留空）<input id="ai-key" type="password" placeholder="sk-... / 留空则清除当前厂商 Key" /></label>` +
           `</div>` +
           `<div class="modal-actions"><button type="button" class="btn btn-primary" id="ai-save-cfg">保存 AI 配置</button></div>` +
           `</div>` +
           `<div class="settings-card">` +
-          `<h4>免 Key 网页版 ChatGPT 闭环（零 API 费）</h4>` +
-          `<p class="hint-text">把攻略原文粘贴到下方，点击「复制给 ChatGPT」，再把大模型输出的 JSON 粘回即可直接导入校验。</p>` +
-          `<textarea id="chatgpt-raw-text" rows="3" placeholder="粘贴想让网页版 ChatGPT 整理的攻略或要求…"></textarea>` +
+          `<h4>免 Key 网页版大模型通用闭环（无需配置 API Key）</h4>` +
+          `<p class="hint-text">支持 <strong>DeepSeek · Kimi · 豆包 · 通义千问 · ChatGPT · Claude · Gemini · Grok</strong> 等任意网页版 AI：粘贴攻略原文后复制通用 Prompt 发给任意网页 AI，再把输出的 JSON 粘回即可解析导入。</p>` +
+          `<textarea id="chatgpt-raw-text" rows="3" placeholder="粘贴想让任意网页版大模型整理的攻略或要求，或直接粘贴大模型返回的 JSON…"></textarea>` +
           `<div class="modal-actions">` +
-          `<button type="button" class="btn btn-ghost" id="btn-copy-chatgpt-prompt">1. 复制 Prompt 给 ChatGPT</button>` +
+          `<button type="button" class="btn btn-ghost" id="btn-copy-chatgpt-prompt">1. 复制通用 Prompt（发给任意网页 AI）</button>` +
           `<button type="button" class="btn btn-primary" id="btn-import-chatgpt-json">2. 解析下方贴回的 JSON</button>` +
           `</div>` +
           `</div>`;
       } else if (activeTab === "map") {
+        const mapPrefs = TM && TM.getMapPrefs ? TM.getMapPrefs() : { basemap: "carto", navApp: "all" };
         paneHtml =
           `<div class="settings-card">` +
-          `<h4>地图引擎与国内增强</h4>` +
-          `<p class="hint-text">默认使用 <strong>Leaflet + 开源底图</strong>，无需任何 Key 即可选点、画线、看太阳方位角与一键跳转高德/百度/Google 导航。如需更精准的国内 POI 检索，可填入自己的高德 Web 端（JS API）Key。</p>` +
+          `<h4>地图底图与导航偏好（全免 Key 即开即用）</h4>` +
+          `<p class="hint-text">内置 4 套与 WGS-84 坐标对齐的免 Key 底图，支持一键切换卫星影像勘景与导航 App 偏好。</p>` +
+          `<div class="settings-form-grid">` +
+          `<label>默认底图方案<select id="set-map-basemap">` +
+          `<option value="carto">Carto 柔光浅色（高颜值推荐）</option>` +
+          `<option value="osm">OpenStreetMap 标准开源地图</option>` +
+          `<option value="geoq">GeoQ 中文社区底图</option>` +
+          `<option value="esri">Esri 高清卫星影像（摄影勘景推荐）</option>` +
+          `</select></label>` +
+          `<label>默认导航 App 偏好<select id="set-map-navapp">` +
+          `<option value="all">每次显示全部（高德 / 百度 / Google）</option>` +
+          `<option value="amap">高德地图优先</option>` +
+          `<option value="baidu">百度地图优先</option>` +
+          `<option value="google">Google Maps 优先</option>` +
+          `</select></label>` +
+          `</div>` +
+          `</div>` +
+          `<div class="settings-card">` +
+          `<h4>可选增强：高德 Web 端 JS API（国内 POI 精度增强）</h4>` +
+          `<p class="hint-text">不填也可完整使用开源底图；填入后国内搜景点自动走高德高精度检索与坐标纠偏。</p>` +
           `<div class="settings-form-grid">` +
           `<label>高德 Web 端 (JS API) Key<input id="set-amap-key" placeholder="留空则使用免 Key 开源地图" /></label>` +
           `<label>安全密钥 securityJsCode<input id="set-amap-sec" type="password" placeholder="高德 JS API 2.0 安全密钥（可选）" /></label>` +
           `</div>` +
           `<div class="modal-actions">` +
           `<button type="button" class="btn btn-ghost" id="set-clear-amap">清除高德 Key（恢复免 Key）</button>` +
-          `<button type="button" class="btn btn-primary" id="set-save-amap">保存并刷新地图</button>` +
+          `<button type="button" class="btn btn-primary" id="set-save-amap">保存地图与方案</button>` +
           `</div>` +
           `</div>`;
       } else {
@@ -386,18 +410,35 @@
           mask.classList.add("hidden");
         };
       } else if (activeTab === "ai") {
-        slot.querySelector("#ai-prov").value = cfg.provider || "openai";
-        slot.querySelector("#ai-base").value = cfg.baseUrl || "";
-        slot.querySelector("#ai-model").value = cfg.model || "";
-        slot.querySelector("#ai-key").value = cfg.apiKey || "";
+        const provSel = slot.querySelector("#ai-prov");
+        const protoSel = slot.querySelector("#ai-proto");
+        const baseIn = slot.querySelector("#ai-base");
+        const modelIn = slot.querySelector("#ai-model");
+        const keyIn = slot.querySelector("#ai-key");
+
+        provSel.value = cfg.provider || "openai";
+        protoSel.value = cfg.protocol || "openai";
+        baseIn.value = cfg.baseUrl || "";
+        modelIn.value = cfg.model || "";
+        keyIn.value = cfg.apiKey || "";
+
+        provSel.onchange = () => {
+          const pId = provSel.value;
+          const meta = GI && GI.getProviderMeta ? GI.getProviderMeta(pId) : {};
+          protoSel.value = meta.protocol || "openai";
+          baseIn.value = meta.baseUrl || "";
+          modelIn.value = meta.model || "";
+          keyIn.value = (cfg.keysByProvider && cfg.keysByProvider[pId]) || "";
+        };
 
         slot.querySelector("#ai-save-cfg").onclick = () => {
           if (GI && GI.setAiConfig) {
             GI.setAiConfig({
-              provider: slot.querySelector("#ai-prov").value,
-              baseUrl: slot.querySelector("#ai-base").value.trim(),
-              model: slot.querySelector("#ai-model").value.trim(),
-              apiKey: slot.querySelector("#ai-key").value.trim(),
+              provider: provSel.value,
+              protocol: protoSel.value,
+              baseUrl: baseIn.value.trim(),
+              model: modelIn.value.trim(),
+              apiKey: keyIn.value.trim(),
             });
           }
           hooks.toast && hooks.toast("已保存 AI 模型配置");
@@ -409,7 +450,7 @@
           const prompt = GI && GI.buildChatGptPrompt ? GI.buildChatGptPrompt(raw) : raw;
           try {
             await navigator.clipboard.writeText(prompt);
-            hooks.toast && hooks.toast("已复制 Prompt，请发给任意 ChatGPT 后把 JSON 粘回");
+            hooks.toast && hooks.toast("已复制通用 Prompt，可发给 DeepSeek / Kimi / 豆包 / ChatGPT 等任意网页 AI");
           } catch (_) {
             hooks.toast && hooks.toast("请手动复制，浏览器未授予剪贴板权限");
           }
@@ -428,14 +469,20 @@
           }
         };
       } else if (activeTab === "map") {
+        const curPrefs = TM && TM.getMapPrefs ? TM.getMapPrefs() : { basemap: "carto", navApp: "all" };
+        slot.querySelector("#set-map-basemap").value = curPrefs.basemap || "carto";
+        slot.querySelector("#set-map-navapp").value = curPrefs.navApp || "all";
         slot.querySelector("#set-amap-key").value = amapKey || "";
         slot.querySelector("#set-amap-sec").value = amapSec || "";
         slot.querySelector("#set-save-amap").onclick = () => {
+          const basemap = slot.querySelector("#set-map-basemap").value;
+          const navApp = slot.querySelector("#set-map-navapp").value;
           const k = slot.querySelector("#set-amap-key").value.trim();
           const s = slot.querySelector("#set-amap-sec").value.trim();
           if (TM && TM.setAmapKey) TM.setAmapKey(k, s);
+          if (TM && TM.setMapPrefs) TM.setMapPrefs({ basemap, navApp });
           if (hooks.onMapKeyChanged) hooks.onMapKeyChanged(k, s);
-          hooks.toast && hooks.toast(k ? "已保存高德 Key" : "已切换为默认免 Key 开源地图");
+          hooks.toast && hooks.toast("已保存地图方案与偏好");
           mask.classList.add("hidden");
         };
         slot.querySelector("#set-clear-amap").onclick = () => {

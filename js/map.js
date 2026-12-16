@@ -10,6 +10,37 @@
   const GEO_CACHE_KEY = "travel_geo_cache_v4";
   const KEY_LS = "travel_amap_js_key";
   const SEC_LS = "travel_amap_security_code";
+  const MAP_PREFS_LS = "travel_map_prefs_v1";
+
+  function getMapPrefs() {
+    let prefs = {};
+    try {
+      prefs = JSON.parse(localStorage.getItem(MAP_PREFS_LS) || "{}") || {};
+    } catch (_) {
+      prefs = {};
+    }
+    return {
+      basemap: ["carto", "osm", "geoq", "esri"].includes(prefs.basemap) ? prefs.basemap : "carto",
+      navApp: ["all", "amap", "baidu", "google"].includes(prefs.navApp) ? prefs.navApp : "all",
+      geocodeSource: ["auto", "photon", "amap"].includes(prefs.geocodeSource) ? prefs.geocodeSource : "auto",
+    };
+  }
+
+  function setMapPrefs(next) {
+    const merged = Object.assign(getMapPrefs(), next || {});
+    try {
+      localStorage.setItem(MAP_PREFS_LS, JSON.stringify(merged));
+    } catch (_) {}
+    if (map && mapEngine === "leaflet" && typeof map.remove === "function") {
+      try {
+        map.remove();
+      } catch (_) {}
+      map = null;
+      mapEngine = null;
+      ensureMap();
+    }
+    return merged;
+  }
 
   const CITY_CENTER = {
     东京: [35.6812, 139.7671],
@@ -486,14 +517,24 @@
         attribution: "GeoQ 中文底图",
       }
     );
+    const esri = global.L.tileLayer(
+      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      {
+        maxZoom: 18,
+        attribution: "© Esri 卫星影像",
+      }
+    );
 
-    carto.addTo(m);
+    const prefs = getMapPrefs();
+    const layersByKey = { carto, osm, geoq, esri };
+    (layersByKey[prefs.basemap] || carto).addTo(m);
     global.L.control
       .layers(
         {
           "Carto 清爽地图": carto,
-          OpenStreetMap: osm,
+          "OpenStreetMap 开源": osm,
           "GeoQ 中文社区": geoq,
+          "Esri 高清卫星影像": esri,
         },
         null,
         { position: "topright", collapsed: true }
@@ -1767,6 +1808,8 @@
     setAmapKey,
     setAmapKeyCompat,
     ensureAmapSdk,
+    getMapPrefs,
+    setMapPrefs,
   };
 
   if (typeof document !== "undefined") {

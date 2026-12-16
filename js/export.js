@@ -240,7 +240,7 @@
 </div>
 <script>
 (function(){
-  var k=${JSON.stringify(storeKey)};
+  var k=${JSON.stringify(storeKey).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026")};
   document.getElementById('day-pills').addEventListener('click',function(e){
     var b=e.target.closest('[data-d]'); if(!b) return;
     var v=b.getAttribute('data-d');

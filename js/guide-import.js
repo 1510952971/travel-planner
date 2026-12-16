@@ -8,8 +8,23 @@
 
   const XAI_KEY_STORAGE = "travel_xai_api_key";
   const AI_CFG_STORAGE = "travel_ai_config_v1";
-  const XAI_BASE = "https://api.x.ai/v1";
-  const XAI_MODEL = "grok-4.5";
+
+  const AI_PROVIDERS = {
+    openai: { label: "OpenAI / ChatGPT", protocol: "openai", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", requiresKey: true },
+    deepseek: { label: "DeepSeek 深度求索", protocol: "openai", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat", requiresKey: true },
+    anthropic: { label: "Anthropic Claude", protocol: "anthropic", baseUrl: "https://api.anthropic.com/v1", model: "claude-3-5-sonnet-latest", requiresKey: true },
+    gemini: { label: "Google Gemini", protocol: "gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta", model: "gemini-2.5-flash", requiresKey: true },
+    qwen: { label: "阿里通义千问 Qwen", protocol: "openai", baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1", model: "qwen-plus", requiresKey: true },
+    glm: { label: "智谱 GLM", protocol: "openai", baseUrl: "https://open.bigmodel.cn/api/paas/v4", model: "glm-4-flash", requiresKey: true },
+    moonshot: { label: "Moonshot Kimi", protocol: "openai", baseUrl: "https://api.moonshot.cn/v1", model: "moonshot-v1-8k", requiresKey: true },
+    xai: { label: "xAI Grok", protocol: "openai", baseUrl: "https://api.x.ai/v1", model: "grok-2-latest", requiresKey: true },
+    ollama: { label: "本地 Ollama（免 Key）", protocol: "openai", baseUrl: "http://127.0.0.1:11434/v1", model: "qwen2.5:7b", requiresKey: false },
+    custom: { label: "自定义兼容中转 (OneAPI/OpenRouter 等)", protocol: "openai", baseUrl: "", model: "gpt-4o-mini", requiresKey: true },
+  };
+
+  function getProviderMeta(id) {
+    return AI_PROVIDERS[id] || AI_PROVIDERS.openai;
+  }
 
   const CN_NUM = {
     零: 0,
@@ -27,22 +42,29 @@
     十: 10,
   };
 
-  function getApiKey() {
+  function _endpointScopeKey(provider, baseUrl) {
+    let origin = "";
     try {
-      return (localStorage.getItem(XAI_KEY_STORAGE) || "").trim();
+      origin = baseUrl ? new URL(baseUrl).origin : "";
     } catch (_) {
-      return "";
+      origin = String(baseUrl || "").trim();
     }
+    return String(provider || "openai") + "::" + origin;
+  }
+
+  function getApiKey() {
+    return getAiConfig().apiKey || "";
   }
 
   function setApiKey(key) {
-    try {
-      if (key && String(key).trim()) {
-        localStorage.setItem(XAI_KEY_STORAGE, String(key).trim());
-      } else {
+    const cur = getAiConfig();
+    const trimmed = key ? String(key).trim() : "";
+    setAiConfig({ provider: cur.provider, baseUrl: cur.baseUrl, apiKey: trimmed });
+    if (!trimmed && cur.provider === "xai") {
+      try {
         localStorage.removeItem(XAI_KEY_STORAGE);
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
   }
 
   function getAiConfig() {
@@ -52,29 +74,102 @@
     } catch (_) {
       cfg = {};
     }
-    const legacyKey = getApiKey();
+    let legacyXaiKey = "";
+    try {
+      legacyXaiKey = (localStorage.getItem(XAI_KEY_STORAGE) || "").trim();
+    } catch (_) {}
+
+    const provider = cfg.provider || (legacyXaiKey ? "xai" : "openai");
+    const meta = getProviderMeta(provider);
+    const baseUrl = String(cfg.baseUrl != null && cfg.baseUrl !== "" ? cfg.baseUrl : meta.baseUrl || "").replace(/\/+$/, "");
+    const model = String(cfg.model || meta.model || "").trim();
+    const protocol = cfg.protocol || meta.protocol || "openai";
+
+    const keysByEndpoint =
+      cfg.keysByEndpoint && typeof cfg.keysByEndpoint === "object"
+        ? Object.assign({}, cfg.keysByEndpoint)
+        : {};
+    const keysByProvider =
+      cfg.keysByProvider && typeof cfg.keysByProvider === "object"
+        ? Object.assign({}, cfg.keysByProvider)
+        : {};
+
+    const xaiDefaultScope = _endpointScopeKey("xai", AI_PROVIDERS.xai.baseUrl);
+    if (legacyXaiKey && !keysByEndpoint[xaiDefaultScope]) keysByEndpoint[xaiDefaultScope] = legacyXaiKey;
+    if (legacyXaiKey && !keysByProvider.xai) keysByProvider.xai = legacyXaiKey;
+
+    const scopeKey = _endpointScopeKey(provider, baseUrl);
+    const apiKey = String(keysByEndpoint[scopeKey] || "").trim();
+
     return {
-      provider: cfg.provider || (legacyKey ? "xai" : "openai"),
-      baseUrl: String(cfg.baseUrl || (cfg.provider === "xai" || (!cfg.provider && legacyKey) ? XAI_BASE : "https://api.openai.com/v1")).replace(/\/+$/, ""),
-      model: String(cfg.model || (cfg.provider === "xai" || (!cfg.provider && legacyKey) ? XAI_MODEL : "gpt-4o-mini")).trim(),
-      apiKey: String(cfg.apiKey || legacyKey || "").trim(),
+      provider,
+      protocol,
+      baseUrl,
+      model,
+      apiKey,
+      keysByProvider,
+      keysByEndpoint,
+      requiresKey: meta.requiresKey !== false,
       useBackend: cfg.useBackend !== false,
     };
   }
 
   function setAiConfig(next) {
+    next = next || {};
     const prev = getAiConfig();
-    const merged = Object.assign({}, prev, next || {});
+    const provider = next.provider || prev.provider || "openai";
+    const meta = getProviderMeta(provider);
+    const baseUrl = String(
+      Object.prototype.hasOwnProperty.call(next, "baseUrl") ? next.baseUrl : provider !== prev.provider ? meta.baseUrl : prev.baseUrl
+    )
+      .trim()
+      .replace(/\/+$/, "");
+    const keysByEndpoint = Object.assign({}, prev.keysByEndpoint || {});
+    const keysByProvider = Object.assign({}, prev.keysByProvider || {});
+    const scopeKey = _endpointScopeKey(provider, baseUrl);
+
+    if (Object.prototype.hasOwnProperty.call(next, "apiKey")) {
+      const k = String(next.apiKey || "").trim();
+      if (k) {
+        keysByEndpoint[scopeKey] = k;
+        keysByProvider[provider] = k;
+      } else {
+        delete keysByEndpoint[scopeKey];
+        delete keysByProvider[provider];
+        if (provider === "xai") {
+          try {
+            localStorage.removeItem(XAI_KEY_STORAGE);
+          } catch (_) {}
+        }
+      }
+    }
+    const model = String(
+      Object.prototype.hasOwnProperty.call(next, "model") && next.model
+        ? next.model
+        : provider !== prev.provider
+        ? meta.model
+        : prev.model || meta.model
+    ).trim();
+    const protocol = next.protocol || (provider !== prev.provider ? meta.protocol : prev.protocol) || "openai";
+    const stored = {
+      provider,
+      protocol,
+      baseUrl,
+      model,
+      keysByProvider,
+      keysByEndpoint,
+      useBackend: Object.prototype.hasOwnProperty.call(next, "useBackend") ? !!next.useBackend : prev.useBackend,
+    };
     try {
-      localStorage.setItem(AI_CFG_STORAGE, JSON.stringify(merged));
-      if (merged.apiKey && merged.provider === "xai") setApiKey(merged.apiKey);
+      localStorage.setItem(AI_CFG_STORAGE, JSON.stringify(stored));
     } catch (_) {}
-    return merged;
+    return getAiConfig();
   }
 
   function hasAiConfigured() {
     const c = getAiConfig();
-    return !!c.apiKey;
+    if (!c.baseUrl || !c.model) return false;
+    return c.requiresKey === false || !!c.apiKey;
   }
 
   function buildChatGptPrompt(rawText) {
@@ -1067,11 +1162,20 @@
     });
   }
 
+  function _splitDataUrl(url) {
+    const m = String(url || "").match(/^data:([^;]+);base64,(.+)$/);
+    return m ? { mediaType: m[1], data: m[2] } : null;
+  }
+
   async function callAiChat(messages, opts) {
     const cfg = getAiConfig();
-    if (!cfg.apiKey) throw new Error("未配置 AI Key");
+    const model = (opts && opts.model) || cfg.model;
+    if (!cfg.baseUrl || !model) throw new Error("请先在「应用设置 → AI 大模型」填写 Base URL 与模型 ID");
+    if (cfg.requiresKey !== false && !cfg.apiKey) {
+      throw new Error("请先配置当前模型的 API Key（或切换为本地 Ollama 免 Key）");
+    }
 
-    // 优先尝试后端统一 AI 网关（仅允许同源后端或本机回环后端代理转发 API Key，不向任意自定义第三方服务器自动转发用户 AI Key）
+    // 优先尝试受信任同源/本地回环后端网关
     const sync = global.TravelSyncClient;
     const canUseBackend =
       cfg.useBackend &&
@@ -1093,9 +1197,10 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               provider: cfg.provider,
+              protocol: cfg.protocol || "openai",
               base_url: cfg.baseUrl,
-              model: (opts && opts.model) || cfg.model,
-              api_key: cfg.apiKey,
+              model,
+              api_key: cfg.apiKey || "ollama",
               messages,
             }),
           });
@@ -1107,14 +1212,110 @@
       } catch (_) {}
     }
 
+    const proto = cfg.protocol || "openai";
+    if (proto === "anthropic") {
+      const sysParts = [];
+      const anthMsgs = [];
+      for (const m of messages || []) {
+        if (m.role === "system") {
+          sysParts.push(typeof m.content === "string" ? m.content : JSON.stringify(m.content));
+        } else if (Array.isArray(m.content)) {
+          const blocks = [];
+          for (const part of m.content) {
+            if (part.type === "text") {
+              blocks.push({ type: "text", text: part.text });
+            } else if (part.type === "image_url" && part.image_url && part.image_url.url) {
+              const img = _splitDataUrl(part.image_url.url);
+              if (img) blocks.push({ type: "image", source: { type: "base64", media_type: img.mediaType, data: img.data } });
+            }
+          }
+          anthMsgs.push({ role: m.role === "assistant" ? "assistant" : "user", content: blocks });
+        } else {
+          anthMsgs.push({ role: m.role === "assistant" ? "assistant" : "user", content: String(m.content || "") });
+        }
+      }
+      const res = await fetch(cfg.baseUrl + "/messages", {
+        method: "POST",
+        redirect: "error",
+        headers: {
+          "Content-Type": "application/json",
+          "x-api-key": cfg.apiKey,
+          "anthropic-version": "2023-06-01",
+          "anthropic-dangerous-direct-browser-access": "true",
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: 4096,
+          temperature: 0.2,
+          system: sysParts.join("\n") || undefined,
+          messages: anthMsgs,
+        }),
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        throw new Error("Claude 请求失败 (" + res.status + ") " + errText.slice(0, 120));
+      }
+      const data = await res.json();
+      const text = (data.content || []).filter((b) => b && b.type === "text").map((b) => b.text).join("\n");
+      if (!text) throw new Error("Claude 无返回内容");
+      return text;
+    }
+
+    if (proto === "gemini") {
+      const sysParts = [];
+      const contents = [];
+      for (const m of messages || []) {
+        if (m.role === "system") {
+          sysParts.push({ text: typeof m.content === "string" ? m.content : JSON.stringify(m.content) });
+        } else if (Array.isArray(m.content)) {
+          const parts = [];
+          for (const part of m.content) {
+            if (part.type === "text") {
+              parts.push({ text: part.text });
+            } else if (part.type === "image_url" && part.image_url && part.image_url.url) {
+              const img = _splitDataUrl(part.image_url.url);
+              if (img) parts.push({ inlineData: { mimeType: img.mediaType, data: img.data } });
+            }
+          }
+          contents.push({ role: m.role === "assistant" ? "model" : "user", parts });
+        } else {
+          contents.push({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: String(m.content || "") }] });
+        }
+      }
+      const url = `${cfg.baseUrl}/models/${encodeURIComponent(model)}:generateContent`;
+      const res = await fetch(url, {
+        method: "POST",
+        redirect: "error",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": cfg.apiKey,
+        },
+        body: JSON.stringify({
+          systemInstruction: sysParts.length ? { parts: sysParts } : undefined,
+          contents,
+          generationConfig: { temperature: 0.2 },
+        }),
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        throw new Error("Gemini 请求失败 (" + res.status + ") " + errText.slice(0, 120));
+      }
+      const data = await res.json();
+      const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
+      const text = parts.map((p) => p.text || "").join("\n");
+      if (!text) throw new Error("Gemini 无返回内容");
+      return text;
+    }
+
+    // OpenAI / DeepSeek / 通义 / 智谱 / Kimi / Grok / Ollama / 兼容中转
+    const headers = { "Content-Type": "application/json" };
+    if (cfg.apiKey) headers.Authorization = "Bearer " + cfg.apiKey;
     const res = await fetch(cfg.baseUrl + "/chat/completions", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer " + cfg.apiKey,
-      },
+      redirect: "error",
+      headers,
       body: JSON.stringify({
-        model: (opts && opts.model) || cfg.model,
+        model,
         temperature: 0.2,
         messages,
       }),
@@ -1399,6 +1600,8 @@
   global.TravelGuideImport = {
     XAI_KEY_STORAGE,
     AI_CFG_STORAGE,
+    AI_PROVIDERS,
+    getProviderMeta,
     getApiKey,
     setApiKey,
     getAiConfig,

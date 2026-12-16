@@ -200,6 +200,39 @@ def test_pwa_manifest_icons_and_mobile_bundle():
     ls_data = json.loads(ls_check.stdout.strip())
     assert ls_data["saved"] is True
 
+    # Verify multi-provider AI config isolation & Ollama key-free readiness
+    ai_check = subprocess.run(
+        [
+            "node",
+            "-e",
+            """
+            const store = { travel_xai_api_key: 'xai-secret-123' };
+            globalThis.localStorage = {
+              getItem: (k) => (k in store ? store[k] : null),
+              setItem: (k, v) => { store[k] = String(v); },
+              removeItem: (k) => { delete store[k]; },
+            };
+            globalThis.window = globalThis;
+            require('./js/guide-import.js');
+            const gi = globalThis.TravelGuideImport;
+            const provCount = Object.keys(gi.AI_PROVIDERS).length;
+            gi.setAiConfig({ provider: 'deepseek', apiKey: '' });
+            const dsNoLeak = gi.getAiConfig().apiKey === '';
+            gi.setAiConfig({ provider: 'ollama' });
+            const ollamaReady = gi.hasAiConfigured();
+            console.log(JSON.stringify({ provCount, dsNoLeak, ollamaReady }));
+            """,
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    ai_data = json.loads(ai_check.stdout.strip())
+    assert ai_data["provCount"] >= 10
+    assert ai_data["dsNoLeak"] is True
+    assert ai_data["ollamaReady"] is True
+
     # Node unit test: sync-client offline-first & Capacitor backend toggle
     node_script = """
     const store = {};

@@ -35,7 +35,7 @@
       <div class="sidebar-body">
         <button type="button" class="btn btn-primary btn-block" id="btn-new-trip">灵感生成</button>
         <button type="button" class="btn btn-ghost btn-block" id="btn-blank-trip">空白画布</button>
-        <button type="button" class="btn btn-ghost btn-block sidebar-sync-btn" id="btn-collab-sync-sidebar" title="切换离线单机 / 连接后端同步">☁️ <span id="sidebar-sync-badge">离线/同步</span></button>
+        <button type="button" class="btn btn-ghost btn-block sidebar-sync-btn" id="btn-collab-sync-sidebar" title="默认单机运行，配置云同步接口后可跨端同步">☁️ <span id="sidebar-sync-badge">云同步（单机）</span></button>
 
         <!-- 中间可滚动区：避免被底部导出栏遮挡（flex-1 + overflow-y） -->
         <div class="sidebar-scroll">
@@ -68,7 +68,7 @@
         <div class="mob-top-title" id="mob-top-title">旅途 · Fluid Travel</div>
         <div class="mob-top-actions">
           <button type="button" class="btn btn-primary btn-sm hidden" id="btn-pwa-install" title="安装到手机桌面">安装</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="btn-mob-sync" title="切换离线 / 后端同步">☁️ <span id="mobile-sync-badge">同步</span></button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-mob-sync" title="默认单机运行，点击配置云同步接口">☁️ <span id="mobile-sync-badge">云同步</span></button>
         </div>
       </header>
       <!-- 界面1：灵感流 -->
@@ -107,7 +107,7 @@
         <header class="workspace-top">
           <input class="trip-title-input" id="trip-title" placeholder="给这段旅程起个名字" />
           <div class="trip-header-actions">
-            <button type="button" class="btn btn-primary btn-sm" id="btn-collab-sync" title="切换离线单机 / 连接后端账号同步与多人协同">☁️ <span id="sync-status-badge">协同/同步</span></button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-collab-sync" title="默认单机运行，添加云同步接口后可跨端同步与协作">☁️ <span id="sync-status-badge">云同步（单机）</span></button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-city-intel" title="可复用城市攻略情报库（美食/避坑/门票/雨备）">📚 攻略库</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-guide-import-top" title="识别链接、图片、PDF、表格或文本一键导入行程">✦ 导入攻略</button>
             <button type="button" class="btn btn-primary btn-sm" id="btn-regen" title="根据当前目的地与天数重新生成日程方案">🎲 重抽日程</button>
@@ -797,11 +797,15 @@
       <div class="guide-options">
         <label class="guide-check">
           <input type="checkbox" id="guide-use-ai" />
-          AI 增强（乱序文本 / 识图更准，需 Key）
+          AI 增强（乱序文本 / 识图更准 · 兼容主流模型或免 Key Ollama）
         </label>
+        <div class="guide-ai-summary-row">
+          <span class="hint-text" id="guide-ai-summary">当前模型：未配置</span>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-guide-open-ai-cfg">切换 / 配置模型</button>
+        </div>
         <label class="guide-field guide-key-field">
-          SpaceXAI / xAI Key（仅存本机）
-          <input type="password" id="guide-ai-key" placeholder="xai-… 可选" autocomplete="off" />
+          快速填入当前模型 API Key（可选，仅存本机）
+          <input type="password" id="guide-ai-key" placeholder="留空则沿用「应用设置 → AI 大模型」配置" autocomplete="off" />
         </label>
       </div>
 

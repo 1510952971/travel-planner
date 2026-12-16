@@ -126,10 +126,10 @@
   }
 
   function getBackendConfig() {
-    let mode = "auto";
+    let mode = "offline";
     let customUrl = "";
     try {
-      mode = localStorage.getItem(BACKEND_MODE_KEY) || "auto";
+      mode = localStorage.getItem(BACKEND_MODE_KEY) || "offline";
       customUrl = normalizeBackendUrl(localStorage.getItem(BACKEND_URL_KEY) || "");
     } catch (_) {}
     const nativeShell = isCapacitorNative();
@@ -477,13 +477,13 @@
     const pending = loadOutbox().length;
     let label = "本地游客";
     if (!cfg.enabled) {
-      label = pending ? `离线单机 · 待传${pending}` : "离线单机（存本机）";
+      label = pending ? `云同步 · 待传${pending}` : "云同步（单机）";
     } else if (!u) {
-      label = cfg.customUrl ? "已连后端 · 未登录" : "本地游客模式";
+      label = cfg.customUrl ? "云同步 · 未登录" : "云同步（未登录）";
     } else {
-      const onlineTxt = onlineUsers.length > 1 ? ` · ${onlineUsers.length}人协同中` : "";
+      const onlineTxt = onlineUsers.length > 1 ? ` · ${onlineUsers.length}人协同` : "";
       const queueTxt = pending ? ` · 待传${pending}` : "";
-      label = `${u.display_name || u.username}${onlineTxt}${queueTxt}`;
+      label = `云同步 · ${u.display_name || u.username}${onlineTxt}${queueTxt}`;
     }
     ["sync-status-badge", "mobile-sync-badge", "sidebar-sync-badge"].forEach((id) => {
       const el = document.getElementById(id);
@@ -554,10 +554,10 @@
     const cfg = getBackendConfig();
     const statusText = !cfg.enabled
       ? cfg.mode === "offline"
-        ? "当前为「纯离线单机」模式：所有行程、机位与导出均保存在本机；已登录账号的修改会在重新连上同后端后自动续传。"
-        : "当前尚未连接后端服务：正在纯离线单机运行，随时可填入电脑/云端地址开启同步。"
+        ? "当前为「默认单机」模式：所有行程、机位与导出均保存在本机；添加云同步接口后即可跨端同步。"
+        : "当前尚未配置云同步接口：默认单机运行，随时可填入 NAS / 云端服务地址开启云同步。"
       : cfg.activeOrigin
-      ? `当前已连接自定义后端：${cfg.activeOrigin}`
+      ? `当前已配置云同步接口：${cfg.activeOrigin}`
       : `当前已连接同源后端：${typeof window !== "undefined" ? window.location.origin : ""}`;
     const httpWarn =
       cfg.enabled && /^http:\/\//i.test(cfg.activeOrigin || "")
@@ -567,10 +567,10 @@
     return (
       `<div class="collab-conn-card">` +
       `<div class="collab-conn-head">` +
-      `<span class="collab-conn-title">连接模式（离线优先 · 可随时切换）</span>` +
+      `<span class="collab-conn-title">云同步接口设置（默认单机 · 配置后同步）</span>` +
       `<div class="collab-mode-pills">` +
-      `<button type="button" class="btn btn-sm ${!cfg.enabled ? "btn-primary" : "btn-ghost"}" id="btn-mode-offline">纯离线单机</button>` +
-      `<button type="button" class="btn btn-sm ${cfg.enabled ? "btn-primary" : "btn-ghost"}" id="btn-mode-online">连接后端</button>` +
+      `<button type="button" class="btn btn-sm ${!cfg.enabled ? "btn-primary" : "btn-ghost"}" id="btn-mode-offline">单机模式</button>` +
+      `<button type="button" class="btn btn-sm ${cfg.enabled ? "btn-primary" : "btn-ghost"}" id="btn-mode-online">启用云同步</button>` +
       `</div></div>` +
       `<p class="hint-text collab-conn-status" id="conn-status-text">${escapeHtml(statusText)}</p>` +
       httpWarn +
@@ -639,7 +639,7 @@
   }
 
   async function openCollabModal(trip) {
-    const mask = ensureModal("collab-sync-mask", "多端云同步与离线切换");
+    const mask = ensureModal("collab-sync-mask", "云同步与协同设置");
     const slot = mask.querySelector(".modal-body-slot");
     const user = getUser();
     const connHtml = renderConnectionCardHtml();
