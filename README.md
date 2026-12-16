@@ -8,17 +8,30 @@
 
 ---
 
+## 开发与日常使用目录一览
+
+| 场景 | 该用哪个文件 / 目录 | 说明 |
+|---|---|---|
+| **直接用 PC 版（秒开）** | `release/` 或 **`start.bat`** | `FluidTravel_2.0.0_x64-setup.exe`（安装版）/ `fluid-travel.exe`（免安装单文件） |
+| **改前端界面与功能** | `index.html`、`css/`、`js/` | **唯一前端源码**，PC/Web/Android 三端共用 |
+| **日常本地调试（热预览）** | **`scripts\start-web.bat`** 或 `npm run tauri:dev` | 浏览器调试用 `start-web.bat`；原生窗口调试用 `tauri:dev` |
+| **重编 PC 安装包** | **`scripts\build-pc.bat`**（或 `npm run tauri:build`） | 编译 Tauri 并自动将安装包复制到 `release/` |
+| **改后端 / 同步接口** | `backend/` | FastAPI + SQLite/PostgreSQL + WebSocket |
+| **同步手机端 Android** | **`scripts\sync-mobile.bat`** → `android/` | 自动把 `index.html`/`css/`/`js/` 打包进 `www/` 并同步 Capacitor |
+| **NAS / 服务器部署** | `docker-compose.nas.yml` / **`scripts\start-docker.bat`** | Docker 一键起后端与多端同步主节点 |
+
+---
+
 ## 快速启动（PC 桌面软件 / 网页 / Docker）
 
-### 1. Windows PC 桌面端软件（Tauri 2.x 原生安装版 · 推荐）
+### 1. Windows PC 桌面端软件（Tauri 2.x 原生版）
 
-- **标准 Windows 安装向导**：运行本地构建或下载 `src-tauri/target/release/bundle/nsis/FluidTravel_2.0.0_x64-setup.exe`（约 2.19 MB）或 `bundle/msi/FluidTravel_2.0.0_x64_en-US.msi`（约 3.11 MB），安装后自动创建桌面快捷方式与开始菜单入口，基于原生 Rust + WebView2 秒开，数据通过 IndexedDB 离线保存在本机。
-- **本地重新编译安装包**（需 Rust、Node.js 与 VS C++ Build Tools）：
-  ```bash
-  npm ci
-  npm run tauri:build
-  ```
-- **备选 Python PyInstaller 版（含内嵌服务）**：如需无需 Rust 的本地目录版，可运行 **`scripts\build-pc.bat`** 生成 `dist/FluidTravel/FluidTravel.exe`（或直接运行 `start.bat`；其数据目录在 `%LOCALAPPDATA%\FluidTravel\data`，放 `.portable` 空文件可切便携目录）。
+- **成品统一位置 `release/`**（已从旧版 Python PyInstaller 升级为原生 Rust + WebView2）：
+  - **`release\FluidTravel_2.0.0_x64-setup.exe`**（2.19 MB，标准 Windows 安装向导，安装后带桌面/开始菜单快捷方式）
+  - **`release\FluidTravel_2.0.0_x64_en-US.msi`**（3.11 MB，MSI 安装包）
+  - **`release\fluid-travel.exe`**（8.65 MB，免安装单文件版）
+- **重新编译 PC 安装包**：双击 **`scripts\build-pc.bat`**（会自动编译 Tauri 并汇总到 `release\`；若直接运行 `npm run tauri:build`，产物位于 `src-tauri\target\release\`）。
+- **轻量 Python 开发备选**：`desktop/app_desktop.py` 保留作无 Rust 环境下的快速开发预览。
 
 ### 2. 网页端 / PWA 手机桌面安装版（iOS & Android 通用）
 

@@ -8,8 +8,13 @@ if /I "%~1"=="--web" (
   exit /b %errorlevel%
 )
 
-if exist "%~dp0dist\FluidTravel\FluidTravel.exe" (
-  start "" "%~dp0dist\FluidTravel\FluidTravel.exe" %*
+if exist "%~dp0release\fluid-travel.exe" (
+  start "" "%~dp0release\fluid-travel.exe" %*
+  exit /b 0
+)
+
+if exist "%~dp0src-tauri\target\release\fluid-travel.exe" (
+  start "" "%~dp0src-tauri\target\release\fluid-travel.exe" %*
   exit /b 0
 )
 

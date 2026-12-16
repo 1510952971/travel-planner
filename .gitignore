@@ -15,6 +15,7 @@ npm-debug.log*
 .parcel-cache/
 dist/
 build/
+release/
 node_modules/
 
 # Local env / secrets (if any added later)
