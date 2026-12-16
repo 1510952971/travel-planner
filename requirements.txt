@@ -6,4 +6,6 @@ pydantic>=2.9.0
 python-multipart>=0.0.12
 websockets>=13.0
 pytest>=8.0.0
+pywebview>=5.3.0; platform_system == "Windows"
+pyinstaller>=6.10.0; platform_system == "Windows"
 psycopg[binary]>=3.2.0; platform_system != "Windows" or python_version < "3.14"

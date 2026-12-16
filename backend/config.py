@@ -4,9 +4,21 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import secrets
+import sys
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-DATA_DIR = Path(os.getenv("TRAVEL_DATA_DIR", str(BASE_DIR / "data"))).resolve()
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent)).resolve()
+    _EXE_DIR = Path(sys.executable).resolve().parent
+    _DEFAULT_DATA = (
+        _EXE_DIR / "data"
+        if (_EXE_DIR / ".portable").exists()
+        else Path(os.getenv("LOCALAPPDATA", str(_EXE_DIR))) / "FluidTravel" / "data"
+    )
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
+    _DEFAULT_DATA = BASE_DIR / "data"
+
+DATA_DIR = Path(os.getenv("TRAVEL_DATA_DIR", str(_DEFAULT_DATA))).resolve()
 DEFAULT_SQLITE_PATH = DATA_DIR / "travel_planner.db"
 _EPHEMERAL_SECRET: str | None = None
 

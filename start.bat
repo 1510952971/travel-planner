@@ -1,22 +1,30 @@
 @echo off
+chcp 65001 >nul
 cd /d "%~dp0"
-title Travel Planner
-echo.
-echo  旅途规划 · 本地服务
-echo  目录: %CD%
-echo.
+title 旅途 · Fluid Travel
 
-where python >nul 2>nul
-if errorlevel 1 (
-  echo [提示] 未找到 python，将直接用浏览器打开 index.html
-  start "" "%~dp0index.html"
-  goto :end
+if /I "%~1"=="--web" (
+  call "%~dp0scripts\start-web.bat"
+  exit /b %errorlevel%
 )
 
-echo [OK] 启动 http://127.0.0.1:8765
-echo      浏览器打开后，可关闭本窗口结束服务
-echo.
-start "" "http://127.0.0.1:8765"
-python -m http.server 8765
-:end
-pause
+if exist "%~dp0dist\FluidTravel\FluidTravel.exe" (
+  start "" "%~dp0dist\FluidTravel\FluidTravel.exe" %*
+  exit /b 0
+)
+
+where python >nul 2>nul
+if not errorlevel 1 (
+  python "%~dp0desktop\app_desktop.py" %*
+  if errorlevel 1 pause
+  exit /b %errorlevel%
+)
+
+where py >nul 2>nul
+if not errorlevel 1 (
+  py -3 "%~dp0desktop\app_desktop.py" %*
+  if errorlevel 1 pause
+  exit /b %errorlevel%
+)
+
+start "" "%~dp0index.html"

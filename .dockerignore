@@ -8,11 +8,7 @@ data/
 *.sqlite*
 tests/
 docs/
+scripts/
 *.bat
-SPEC.md
-tasks.json
-TASKS.md
-HANDOFF.md
-SUPERVISE.md
 .env
 .env.*

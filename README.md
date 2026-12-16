@@ -8,25 +8,26 @@
 
 ---
 
-## 快速启动
+## 快速启动（PC 桌面软件 / 网页 / Docker）
 
-### 1. Docker 一键部署（推荐多端协同）
+### 1. Windows PC 桌面软件版（已内置原生 WebView2 窗口）
+
+- **直接运行桌面程序**：双击 [dist/FluidTravel/FluidTravel.exe](dist/FluidTravel/FluidTravel.exe) 或根目录 **`start.bat`**（自动优先拉起桌面程序，无黑框命令行，关闭窗口即自动退出内置服务；数据存放在 `%LOCALAPPDATA%\FluidTravel\data`，如需便携放同目录建 `.portable` 空文件即可）。
+- **重新打包 EXE**：运行 **`scripts\build-pc.bat`**（或 `python scripts/build_pc.py`）。
+
+### 2. 网页 / 同 Wi-Fi 手机访问模式
+
+双击 **`scripts\start-web.bat`**（或 `start.bat --web`），会自动启动 FastAPI 服务并显示**本机地址**与**局域网手机访问地址**。
+
+### 3. Docker 一键部署（其它平台随后扩展）
+
+双击 **`scripts\start-docker.bat`** 或执行：
 
 ```bash
 docker compose up -d --build
 ```
 
 访问 **http://127.0.0.1:8765**（数据持久化在 `travel_data` 卷 `/app/data`；如需 PostgreSQL 可附加 `--profile postgres` 并配置 `DATABASE_URL`）。
-
-### 2. 本地直接运行（Python 3.12+ / FastAPI）
-
-```bash
-pip install -r requirements.txt
-uvicorn backend.main:app --host 0.0.0.0 --port 8765
-```
-
-- **纯静态游客模式**：直接双击 **`start.bat`**（或静态托管）即可使用本地行程、在线开源地图与导出功能（断网查看可使用导出的**单文件离线 HTML 路书**；Service Worker 仅缓存本地应用壳，在线底图瓦片仍需联网）；
-- **云端多端协同**：启动 FastAPI 后在界面右上角点 **「☁️ 协同/同步」** 注册账号，支持离线编辑队列回传、WebSocket 实时协作与历史版本回滚。
 
 ---
 
@@ -54,6 +55,7 @@ python -m pytest -q
 ## 项目边界与文档索引
 
 - **[docs/项目身份与GitHub换机说明.md](docs/项目身份与GitHub换机说明.md)**：路径隔离与 GitHub 推送规范
-- **[SPEC.md](SPEC.md)**：系统架构、接口契约与红线约束
+- **[docs/supervise/SPEC.md](docs/supervise/SPEC.md)**：系统架构、接口契约与红线约束
+- **[docs/supervise/TASKS.md](docs/supervise/TASKS.md)**：监督任务看板与验收记录
 - **[docs/UI设计系统-Fluid-Minimalism.md](docs/UI设计系统-Fluid-Minimalism.md)**：天青柔光玻璃视觉规范
 - **[docs/需求实现对照表.md](docs/需求实现对照表.md)**：功能落地状态核对
