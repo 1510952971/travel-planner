@@ -345,6 +345,7 @@
               ? `当前已启用后端连接${syncCfg.activeOrigin ? "（" + syncCfg.activeOrigin + "）" : "（同源本地服务）"}，可登录账号进行跨端同步与多人实时协作。`
               : "当前处于离线单机运行模式：全部行程、机位、器材库与离线路书均安全保存在本机。"
           }</p>` +
+          `<p class="hint-text" id="set-storage-stat">本机存储引擎：检测中…</p>` +
           `<div class="modal-actions">` +
           `<button type="button" class="btn btn-primary" id="set-open-sync">打开连接与同步管理面板</button>` +
           `</div>` +
@@ -444,6 +445,12 @@
           mask.classList.add("hidden");
         };
       } else {
+        const statEl = slot.querySelector("#set-storage-stat");
+        if (statEl && global.TravelLocalStore && global.TravelLocalStore.getStorageStats) {
+          global.TravelLocalStore.getStorageStats("travel_planner_v1").then((st) => {
+            statEl.textContent = `本机存储引擎：${st.engine} · 已存 ${st.tripsCount} 个行程（约 ${st.estimatedKB} KB）`;
+          }).catch(() => {});
+        }
         slot.querySelector("#set-open-sync").onclick = () => {
           mask.classList.add("hidden");
           if (SC && SC.openCollabModal) SC.openCollabModal(hooks.activeTrip ? hooks.activeTrip() : null);

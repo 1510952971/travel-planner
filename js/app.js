@@ -1615,15 +1615,17 @@
 
   function save() {
     try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
-          trips: state.trips,
-          activeId: state.activeId,
-          rates: state.rates,
-          gearList,
-        })
-      );
+      const payload = {
+        trips: state.trips,
+        activeId: state.activeId,
+        rates: state.rates,
+        gearList,
+      };
+      if (window.TravelLocalStore && TravelLocalStore.saveState) {
+        TravelLocalStore.saveState(STORAGE_KEY, payload);
+      } else {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      }
     } catch (e) {
       toast("保存失败");
     }
@@ -1685,6 +1687,18 @@
       state.activeId = snap.activeId || null;
       save();
       renderAll();
+    // 异步从 IndexedDB 校验/迁移大容量本地数据
+    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
+      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
+        if (Array.isArray(idbData.trips)) {
+          state.trips = idbData.trips.map((t) => normalizeTrip(t));
+          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
+        }
+        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
+        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
+        renderAll();
+      }).catch(() => {});
+    }
       scheduleMapRefresh(true);
       loadWeather(true);
       toast("已撤销");
@@ -1860,6 +1874,18 @@
     closeGuideImportModal();
     showView();
     renderAll();
+    // 异步从 IndexedDB 校验/迁移大容量本地数据
+    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
+      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
+        if (Array.isArray(idbData.trips)) {
+          state.trips = idbData.trips.map((t) => normalizeTrip(t));
+          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
+        }
+        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
+        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
+        renderAll();
+      }).catch(() => {});
+    }
     scheduleMapRefresh(true);
     loadWeather(true);
     switchTab("days");
@@ -2601,6 +2627,18 @@
     $("gacha-deck").innerHTML = "";
     if (window.TravelLottie) TravelLottie.playSuccessOverlay();
     renderAll();
+    // 异步从 IndexedDB 校验/迁移大容量本地数据
+    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
+      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
+        if (Array.isArray(idbData.trips)) {
+          state.trips = idbData.trips.map((t) => normalizeTrip(t));
+          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
+        }
+        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
+        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
+        renderAll();
+      }).catch(() => {});
+    }
     switchTab("days");
     hapticOk();
     toast("已收藏 · 地图连线中");
@@ -2659,6 +2697,18 @@
         weatherCityFilter = "all";
         save();
         renderAll();
+    // 异步从 IndexedDB 校验/迁移大容量本地数据
+    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
+      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
+        if (Array.isArray(idbData.trips)) {
+          state.trips = idbData.trips.map((t) => normalizeTrip(t));
+          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
+        }
+        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
+        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
+        renderAll();
+      }).catch(() => {});
+    }
         loadWeather(true);
         scheduleMapRefresh(true);
         hapticLight();
@@ -5045,6 +5095,18 @@
     save();
     closeWizard();
     renderAll();
+    // 异步从 IndexedDB 校验/迁移大容量本地数据
+    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
+      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
+        if (Array.isArray(idbData.trips)) {
+          state.trips = idbData.trips.map((t) => normalizeTrip(t));
+          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
+        }
+        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
+        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
+        renderAll();
+      }).catch(() => {});
+    }
     switchTab("days");
     hapticOk();
     toast("旅程已生成");
@@ -5057,6 +5119,18 @@
     state.openDays = { 0: true };
     save();
     renderAll();
+    // 异步从 IndexedDB 校验/迁移大容量本地数据
+    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
+      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
+        if (Array.isArray(idbData.trips)) {
+          state.trips = idbData.trips.map((t) => normalizeTrip(t));
+          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
+        }
+        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
+        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
+        renderAll();
+      }).catch(() => {});
+    }
     switchTab("overview");
     toast("空白画布");
   }
@@ -5094,6 +5168,18 @@
     touch(t);
     if (window.TravelLottie) TravelLottie.playSuccessOverlay();
     renderAll();
+    // 异步从 IndexedDB 校验/迁移大容量本地数据
+    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
+      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
+        if (Array.isArray(idbData.trips)) {
+          state.trips = idbData.trips.map((t) => normalizeTrip(t));
+          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
+        }
+        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
+        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
+        renderAll();
+      }).catch(() => {});
+    }
     switchTab("days");
     hapticOk();
     toast("已重抽");
@@ -5307,6 +5393,18 @@
         state.activeId = null;
         save();
         renderAll();
+    // 异步从 IndexedDB 校验/迁移大容量本地数据
+    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
+      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
+        if (Array.isArray(idbData.trips)) {
+          state.trips = idbData.trips.map((t) => normalizeTrip(t));
+          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
+        }
+        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
+        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
+        renderAll();
+      }).catch(() => {});
+    }
       }
       $("inspire-prompt").focus();
       toast("在首页输入心情，扭一下");
@@ -5375,6 +5473,18 @@
       state.activeId = state.trips[0] ? state.trips[0].id : null;
       save();
       renderAll();
+    // 异步从 IndexedDB 校验/迁移大容量本地数据
+    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
+      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
+        if (Array.isArray(idbData.trips)) {
+          state.trips = idbData.trips.map((t) => normalizeTrip(t));
+          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
+        }
+        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
+        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
+        renderAll();
+      }).catch(() => {});
+    }
       toast("已删除");
     });
     $("btn-export-all").addEventListener("click", () => {
@@ -5447,6 +5557,18 @@
           if (imported[0]) state.activeId = imported[0].id;
           save();
           renderAll();
+    // 异步从 IndexedDB 校验/迁移大容量本地数据
+    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
+      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
+        if (Array.isArray(idbData.trips)) {
+          state.trips = idbData.trips.map((t) => normalizeTrip(t));
+          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
+        }
+        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
+        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
+        renderAll();
+      }).catch(() => {});
+    }
           toast("导入成功（已防重复 ID）");
         } catch (err) {
           toast("导入失败：JSON 格式无效");
@@ -5677,6 +5799,18 @@
         save();
       });
       renderAll();
+    // 异步从 IndexedDB 校验/迁移大容量本地数据
+    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
+      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
+        if (Array.isArray(idbData.trips)) {
+          state.trips = idbData.trips.map((t) => normalizeTrip(t));
+          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
+        }
+        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
+        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
+        renderAll();
+      }).catch(() => {});
+    }
       scheduleMapRefresh(true);
       loadWeather(true);
       toast("已复制整段行程");
@@ -6247,6 +6381,18 @@
           if (!state.activeId) state.activeId = remoteTrip.id;
           save();
           renderAll();
+    // 异步从 IndexedDB 校验/迁移大容量本地数据
+    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
+      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
+        if (Array.isArray(idbData.trips)) {
+          state.trips = idbData.trips.map((t) => normalizeTrip(t));
+          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
+        }
+        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
+        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
+        renderAll();
+      }).catch(() => {});
+    }
         },
         onCloudTripsPulled: (cloudTrips) => {
           cloudTrips.forEach((ct) => {
@@ -6260,6 +6406,18 @@
           if (!state.activeId && state.trips[0]) state.activeId = state.trips[0].id;
           save();
           renderAll();
+    // 异步从 IndexedDB 校验/迁移大容量本地数据
+    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
+      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
+        if (Array.isArray(idbData.trips)) {
+          state.trips = idbData.trips.map((t) => normalizeTrip(t));
+          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
+        }
+        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
+        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
+        renderAll();
+      }).catch(() => {});
+    }
         },
         onWsTripUpdated: () => {
           if (window.TravelSyncClient) TravelSyncClient.pullCloudTrips();
@@ -6404,6 +6562,18 @@
         state.activeId = draft.id;
         save();
         renderAll();
+    // 异步从 IndexedDB 校验/迁移大容量本地数据
+    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
+      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
+        if (Array.isArray(idbData.trips)) {
+          state.trips = idbData.trips.map((t) => normalizeTrip(t));
+          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
+        }
+        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
+        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
+        renderAll();
+      }).catch(() => {});
+    }
         toast("已导入 ChatGPT 路书");
       },
     };
@@ -6516,6 +6686,18 @@
     syncOnlinePill();
 
     renderAll();
+    // 异步从 IndexedDB 校验/迁移大容量本地数据
+    if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
+      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
+        if (Array.isArray(idbData.trips)) {
+          state.trips = idbData.trips.map((t) => normalizeTrip(t));
+          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
+        }
+        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
+        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
+        renderAll();
+      }).catch(() => {});
+    }
     // 灵感区默认按锚定城市渲染动态 pills（无行程时用上海）
     renderDestPickGrid(activeTrip());
     if (activeTrip()) {

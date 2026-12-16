@@ -1,12 +1,15 @@
 /* 旅途 Fluid Travel · 轻量离线壳（缓存静态资源，不缓存地图瓦片） */
 /* 改 UI/逻辑后务必 bump CACHE，否则会一直吃到旧页面 */
 const CACHE_PREFIX = "fluid-travel-";
-const CACHE = "fluid-travel-v27-mobile-pwa";
+const CACHE = "fluid-travel-v29-offline-ready";
 const ASSETS = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
+  "./assets/vendor/leaflet/leaflet.css",
+  "./assets/vendor/leaflet/leaflet.js",
   "./css/styles.css",
+  "./css/modules/ui-overlays.css",
   "./assets/icons/icon-192.png",
   "./assets/icons/icon-512.png",
   "./assets/icons/apple-touch-icon.png",
@@ -19,6 +22,7 @@ const ASSETS = [
   "./js/lottie-fx.js",
   "./js/export.js",
   "./js/guide-import.js",
+  "./js/modules/local-store.js",
   "./js/modules/photo-spot.js",
   "./js/modules/sync-client.js",
   "./js/modules/intel-ui.js",

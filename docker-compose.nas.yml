@@ -1,0 +1,36 @@
+# 旅途 · Fluid Travel — NAS 主节点部署模板（群晖 / 威联通 / Unraid / Linux Docker）
+# 启动命令：docker compose -f docker-compose.nas.yml up -d --build
+# PC 端 / 手机端 / 网页端在「同步与离线」中填入 http://<NAS_IP>:8765 或反代 HTTPS 域名即可作为统一主节点。
+
+services:
+  fluid-travel-nas:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: fluid-travel:latest
+    container_name: fluid-travel-nas
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8765}:8765"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      TRAVEL_DATA_DIR: /app/data
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////app/data/travel_planner.db}
+      TRAVEL_JWT_SECRET: ${TRAVEL_JWT_SECRET:-}
+      TRAVEL_CORS_ORIGINS: ${TRAVEL_CORS_ORIGINS:-*}
+      AI_DEFAULT_PROVIDER: ${AI_DEFAULT_PROVIDER:-openai}
+      AI_DEFAULT_BASE_URL: ${AI_DEFAULT_BASE_URL:-}
+      AI_DEFAULT_MODEL: ${AI_DEFAULT_MODEL:-}
+      AI_DEFAULT_KEY: ${AI_DEFAULT_KEY:-}
+    volumes:
+      - ${NAS_DATA_DIR:-./nas-data}:/app/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/api/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

@@ -469,7 +469,7 @@
     const pending = loadOutbox().length;
     let label = "本地游客";
     if (!cfg.enabled) {
-      label = pending ? `离线单机 · 待传${pending}` : "离线单机";
+      label = pending ? `离线单机 · 待传${pending}` : "离线单机（存本机）";
     } else if (!u) {
       label = cfg.customUrl ? "已连后端 · 未登录" : "本地游客模式";
     } else {

@@ -13,8 +13,10 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="./assets/icons/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/apple-touch-icon.png" />
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <!-- leaflet@1.9.4 本地离线包，PC/手机/网页断网均可秒开 -->
+  <link rel="stylesheet" href="assets/vendor/leaflet/leaflet.css" />
   <link rel="stylesheet" href="css/styles.css" />
+  <link rel="stylesheet" href="css/modules/ui-overlays.css" />
 </head>
 <body>
   <div class="app" id="app-shell">
@@ -830,7 +832,7 @@
   <div id="lottie-overlay" class="lottie-overlay hidden"></div>
   <div id="lottie-orb-slot" class="lottie-orb-slot" aria-hidden="true"></div>
 
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="assets/vendor/leaflet/leaflet.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js" defer crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <!-- 可选高德 JS API Key / 安全密钥配置 -->
   <script src="js/amap-config.js"></script>
@@ -845,6 +847,7 @@
   <script src="js/lottie-fx.js"></script>
   <script src="js/export.js"></script>
   <script src="js/guide-import.js"></script>
+  <script src="js/modules/local-store.js"></script>
   <script src="js/modules/photo-spot.js"></script>
   <script src="js/modules/sync-client.js"></script>
   <script src="js/modules/intel-ui.js"></script>

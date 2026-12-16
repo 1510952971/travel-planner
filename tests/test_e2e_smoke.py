@@ -162,6 +162,44 @@ def test_pwa_manifest_icons_and_mobile_bundle():
     assert not (www / "data").exists()
     assert not (www / ".jwt_secret").exists()
 
+    for path in (
+        "/css/styles.css",
+        "/css/modules/ui-overlays.css",
+        "/assets/vendor/leaflet/leaflet.css",
+        "/assets/vendor/leaflet/leaflet.js",
+        "/js/modules/local-store.js",
+    ):
+        with TestClient(app) as client:
+            assert client.get(path).status_code == 200, f"Offline vendor/css route failed: {path}"
+
+    # Verify local-store.js fallback + stats in Node
+    ls_check = subprocess.run(
+        [
+            "node",
+            "-e",
+            """
+            const store = {};
+            globalThis.localStorage = {
+              getItem: (k) => (k in store ? store[k] : null),
+              setItem: (k, v) => { store[k] = String(v); },
+            };
+            globalThis.window = globalThis;
+            require('./js/modules/local-store.js');
+            const ls = globalThis.TravelLocalStore;
+            ls.saveState('k1', { trips: [{ id: 't1', updatedAt: 100 }], activeId: 't1', rates: {}, gearList: [] });
+            ls.getStorageStats('k1').then((st) => {
+              console.log(JSON.stringify({ saved: !!store.k1, kb: st.estimatedKB }));
+            });
+            """,
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    ls_data = json.loads(ls_check.stdout.strip())
+    assert ls_data["saved"] is True
+
     # Node unit test: sync-client offline-first & Capacitor backend toggle
     node_script = """
     const store = {};
