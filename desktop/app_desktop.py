@@ -1,7 +1,10 @@
-"""Native Windows PC Desktop Application for Fluid Travel (WebView2 + embedded FastAPI)."""
+"""Fast offline-first Windows PC Desktop Application for Fluid Travel (WebView2 + lightweight local server)."""
 from __future__ import annotations
 
 import argparse
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import json
 import os
 from pathlib import Path
 import shutil
@@ -32,7 +35,7 @@ def find_free_port(preferred: int = 18765) -> int:
         return int(s.getsockname()[1])
 
 
-def wait_for_health(url: str, timeout_sec: float = 15.0) -> bool:
+def wait_for_health(url: str, timeout_sec: float = 10.0) -> bool:
     deadline = time.time() + timeout_sec
     while time.time() < deadline:
         try:
@@ -40,7 +43,7 @@ def wait_for_health(url: str, timeout_sec: float = 15.0) -> bool:
                 if resp.status == 200:
                     return True
         except Exception:
-            time.sleep(0.15)
+            time.sleep(0.05)
     return False
 
 
@@ -57,7 +60,51 @@ def find_edge_exe() -> str | None:
     return None
 
 
-def start_embedded_server(port: int):
+class _DesktopRequestHandler(SimpleHTTPRequestHandler):
+    extensions_map = {
+        **SimpleHTTPRequestHandler.extensions_map,
+        ".js": "application/javascript; charset=utf-8",
+        ".css": "text/css; charset=utf-8",
+        ".webmanifest": "application/manifest+json; charset=utf-8",
+        ".svg": "image/svg+xml",
+    }
+
+    def log_message(self, format: str, *args) -> None:  # noqa: A002
+        return
+
+    def do_GET(self) -> None:  # noqa: N802
+        path = self.path.split("?", 1)[0]
+        if path == "/api/health":
+            body = json.dumps({"status": "ok", "service": "fluid-travel-desktop", "backend": False}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path == "/js/desktop-mode.js":
+            body = b"window.__FLUID_DESKTOP_OFFLINE__ = true;\n"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/javascript; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path == "/":
+            self.path = "/index.html"
+        super().do_GET()
+
+
+def start_fast_static_server(port: int):
+    handler = partial(_DesktopRequestHandler, directory=str(ROOT_DIR))
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    return httpd, thread
+
+
+def start_embedded_backend(port: int):
     import uvicorn
     from backend.main import app
 
@@ -75,66 +122,51 @@ def start_embedded_server(port: int):
     return server, thread
 
 
-def run_desktop(smoke_test: bool = False) -> int:
+def run_desktop(smoke_test: bool = False, with_backend: bool = False) -> int:
     port = find_free_port(18765)
     base_url = f"http://127.0.0.1:{port}"
-    server, thread = start_embedded_server(port)
 
-    if smoke_test:
+    if with_backend:
+        server, thread = start_embedded_backend(port)
+        stop_fn = lambda: setattr(server, "should_exit", True)
         if not wait_for_health(f"{base_url}/api/health", timeout_sec=15.0):
-            server.should_exit = True
-            thread.join(timeout=3.0)
+            stop_fn()
+            thread.join(timeout=2.0)
             print("ERROR: Embedded FastAPI server failed to become healthy.", file=sys.stderr)
             return 1
+    else:
+        httpd, thread = start_fast_static_server(port)
+        stop_fn = httpd.shutdown
+
+    if smoke_test:
         try:
+            with urllib.request.urlopen(f"{base_url}/api/health", timeout=2.0) as h:
+                assert h.status == 200
             with urllib.request.urlopen(f"{base_url}/", timeout=2.0) as r:
                 body = r.read().decode("utf-8", errors="ignore")
                 assert r.status == 200 and "Fluid Travel" in body
-            print(f"DESKTOP_SMOKE_OK port={port}")
+            print(f"DESKTOP_SMOKE_OK port={port} with_backend={with_backend}")
             return 0
         finally:
-            server.should_exit = True
-            thread.join(timeout=3.0)
-
-    splash_html = """<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"/>
-<style>
-  html,body{margin:0;height:100%;font-family:"Microsoft YaHei UI","Segoe UI",sans-serif;
-  background:radial-gradient(circle at 20% 20%,#dbeafe,#eef4ff 55%,#f8fafc);
-  display:flex;align-items:center;justify-content:center;color:#0f172a;overflow:hidden}
-  .card{padding:34px 44px;border-radius:26px;background:rgba(255,255,255,.78);
-  border:1px solid rgba(255,255,255,.95);box-shadow:0 20px 50px rgba(37,99,235,.14);text-align:center}
-  .orb{width:56px;height:56px;margin:0 auto 14px;border-radius:18px;
-  background:linear-gradient(135deg,#38bdf8,#2563eb);box-shadow:0 12px 28px rgba(37,99,235,.35);
-  animation:pulse 1.3s ease-in-out infinite}
-  @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
-  h1{margin:0 0 6px;font-size:20px;font-weight:700}p{margin:0;font-size:13px;color:#64748b}
-</style></head><body><div class="card"><div class="orb"></div>
-<h1>旅途 · Fluid Travel</h1><p>正在启动本地工作台，请稍候…</p></div></body></html>"""
+            stop_fn()
+            thread.join(timeout=2.0)
 
     try:
         try:
             import webview
 
-            win = webview.create_window(
+            webview.create_window(
                 "旅途 · Fluid Travel",
-                html=splash_html,
+                base_url,
                 width=1380,
                 height=880,
                 min_size=(960, 640),
                 background_color="#EEF4FF",
                 text_select=True,
             )
-
-            def _wait_and_navigate(w):
-                if wait_for_health(f"{base_url}/api/health", timeout_sec=15.0):
-                    w.load_url(base_url)
-
-            webview.start(_wait_and_navigate, win, gui="edgechromium")
+            webview.start(gui="edgechromium")
             return 0
         except Exception as exc:
-            if not wait_for_health(f"{base_url}/api/health", timeout_sec=15.0):
-                print("ERROR: Embedded FastAPI server failed to become healthy.", file=sys.stderr)
-                return 1
             edge = find_edge_exe()
             if edge:
                 profile_dir = Path(os.getenv("LOCALAPPDATA", str(ROOT_DIR))) / "FluidTravel" / "edge-app-profile"
@@ -152,15 +184,16 @@ def run_desktop(smoke_test: bool = False) -> int:
             print(f"ERROR: Cannot start desktop window ({exc})", file=sys.stderr)
             return 1
     finally:
-        server.should_exit = True
-        thread.join(timeout=3.0)
+        stop_fn()
+        thread.join(timeout=2.0)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Fluid Travel PC Desktop Application")
-    parser.add_argument("--smoke-test", action="store_true", help="Verify embedded server and exit")
+    parser.add_argument("--smoke-test", action="store_true", help="Verify local desktop server and exit")
+    parser.add_argument("--with-backend", action="store_true", help="Start full embedded FastAPI backend instead of fast offline shell")
     args = parser.parse_args(argv)
-    return run_desktop(smoke_test=args.smoke_test)
+    return run_desktop(smoke_test=args.smoke_test, with_backend=args.with_backend)
 
 
 if __name__ == "__main__":

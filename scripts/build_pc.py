@@ -50,6 +50,8 @@ def main() -> int:
         "tkinter",
         "--exclude-module",
         "unittest",
+        "--exclude-module",
+        "numpy",
         "--hidden-import",
         "uvicorn.logging",
         "--hidden-import",

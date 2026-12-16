@@ -13,6 +13,7 @@ const ASSETS = [
   "./assets/icons/icon-192.png",
   "./assets/icons/icon-512.png",
   "./assets/icons/apple-touch-icon.png",
+  "./js/desktop-mode.js",
   "./js/amap-config.js",
   "./js/city-catalog.js",
   "./js/app.js",

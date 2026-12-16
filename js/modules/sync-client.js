@@ -76,6 +76,7 @@
 
   function isCapacitorNative() {
     if (typeof window === "undefined") return false;
+    if (window.__FLUID_DESKTOP_OFFLINE__) return true;
     const cap = window.Capacitor;
     if (cap) {
       if (typeof cap.isNativePlatform === "function") {
