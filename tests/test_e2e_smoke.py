@@ -233,6 +233,69 @@ def test_pwa_manifest_icons_and_mobile_bundle():
     assert ai_data["dsNoLeak"] is True
     assert ai_data["ollamaReady"] is True
 
+    # Verify multi-account local isolation, PIN verification & per-account sync session scoping
+    acc_check = subprocess.run(
+        [
+            "node",
+            "-e",
+            """
+            const store = {};
+            globalThis.localStorage = {
+              getItem: (k) => (k in store ? store[k] : null),
+              setItem: (k, v) => { store[k] = String(v); },
+              removeItem: (k) => { delete store[k]; },
+            };
+            globalThis.navigator = { onLine: true };
+            globalThis.window = {
+              location: { protocol: 'https:', origin: 'https://tauri.localhost', host: 'tauri.localhost', hostname: 'tauri.localhost' },
+              __TAURI_INTERNALS__: {},
+              addEventListener: () => {},
+            };
+            require('./js/modules/local-store.js');
+            require('./js/modules/sync-client.js');
+            const ls = globalThis.window.TravelLocalStore;
+            const sc = globalThis.window.TravelSyncClient;
+            (async () => {
+              const defKey = ls.getActiveStorageKey();
+              await ls.flushState(defKey, { trips: [{ id: 'tA', title: 'A-trip' }], activeId: 'tA', rates: {}, gearList: [] });
+              const accB = await ls.createLocalAccount({ displayName: 'Account B', avatarColor: 'violet', pin: '2468' });
+              const pinBad = await ls.verifyPin(accB, '0000');
+              const pinOk = await ls.verifyPin(accB, '2468');
+              ls.setActiveAccountId(accB.id);
+              sc.notifyAccountSwitched();
+              const bKey = ls.getActiveStorageKey();
+              await ls.flushState(bKey, { trips: [{ id: 'tB', title: 'B-trip' }], activeId: 'tB', rates: {}, gearList: [] });
+              const bNotLogged = !sc.isLoggedIn();
+              ls.setActiveAccountId('default');
+              sc.notifyAccountSwitched();
+              const aLoaded = ls.loadAccountSync(ls.getActiveStorageKey());
+              const bLoaded = ls.loadAccountSync(bKey);
+              console.log(JSON.stringify({
+                defKey,
+                bDiffKey: bKey !== defKey,
+                pinBad,
+                pinOk,
+                bNotLogged,
+                aTitle: aLoaded.trips[0].title,
+                bTitle: bLoaded.trips[0].title,
+              }));
+            })();
+            """,
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    acc_data = json.loads(acc_check.stdout.strip())
+    assert acc_data["defKey"] == "travel_planner_v1"
+    assert acc_data["bDiffKey"] is True
+    assert acc_data["pinBad"] is False
+    assert acc_data["pinOk"] is True
+    assert acc_data["bNotLogged"] is True
+    assert acc_data["aTitle"] == "A-trip"
+    assert acc_data["bTitle"] == "B-trip"
+
     # Node unit test: sync-client offline-first & Capacitor backend toggle
     node_script = """
     const store = {};

@@ -29,7 +29,23 @@
   let wsOrigin = "";
   let onlineUsers = [];
   let syncTimer = null;
+  let syncEpoch = 0;
+  let pinnedAccId = null;
   let hooksRef = {};
+
+  function activeAccId() {
+    if (pinnedAccId) return pinnedAccId;
+    if (global.TravelLocalStore && global.TravelLocalStore.getActiveAccountId) {
+      pinnedAccId = global.TravelLocalStore.getActiveAccountId() || "default";
+      return pinnedAccId;
+    }
+    return "default";
+  }
+
+  function scopedKey(baseKey, accId) {
+    const id = accId || activeAccId();
+    return id === "default" ? baseKey : baseKey + "::" + id;
+  }
 
   function escapeHtml(s) {
     return String(s || "")
@@ -40,40 +56,41 @@
       .replace(/'/g, "&#39;");
   }
 
-  function getToken() {
+  function getToken(accId) {
     try {
-      return localStorage.getItem(TOKEN_KEY) || "";
+      return localStorage.getItem(scopedKey(TOKEN_KEY, accId)) || "";
     } catch (_) {
       return "";
     }
   }
 
-  function getUser() {
+  function getUser(accId) {
     try {
-      return JSON.parse(localStorage.getItem(USER_KEY) || "null");
+      return JSON.parse(localStorage.getItem(scopedKey(USER_KEY, accId)) || "null");
     } catch (_) {
       return null;
     }
   }
 
-  function setSession(token, user, boundOrigin) {
+  function setSession(token, user, boundOrigin, accId) {
+    const targetAcc = accId || activeAccId();
     try {
       if (token) {
-        localStorage.setItem(TOKEN_KEY, token);
-        const curOrigin = boundOrigin || getEffectiveOriginKey(getBackendConfig());
-        if (curOrigin) localStorage.setItem(SESSION_ORIGIN_KEY, curOrigin);
+        localStorage.setItem(scopedKey(TOKEN_KEY, targetAcc), token);
+        const curOrigin = boundOrigin || getEffectiveOriginKey(getBackendConfig(targetAcc));
+        if (curOrigin) localStorage.setItem(scopedKey(SESSION_ORIGIN_KEY, targetAcc), curOrigin);
       } else {
-        localStorage.removeItem(TOKEN_KEY);
-        localStorage.removeItem(SESSION_ORIGIN_KEY);
+        localStorage.removeItem(scopedKey(TOKEN_KEY, targetAcc));
+        localStorage.removeItem(scopedKey(SESSION_ORIGIN_KEY, targetAcc));
       }
-      if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
-      else localStorage.removeItem(USER_KEY);
+      if (user) localStorage.setItem(scopedKey(USER_KEY, targetAcc), JSON.stringify(user));
+      else localStorage.removeItem(scopedKey(USER_KEY, targetAcc));
     } catch (_) {}
   }
 
-  function getSessionOrigin() {
+  function getSessionOrigin(accId) {
     try {
-      return localStorage.getItem(SESSION_ORIGIN_KEY) || "";
+      return localStorage.getItem(scopedKey(SESSION_ORIGIN_KEY, accId)) || "";
     } catch (_) {
       return "";
     }
@@ -134,12 +151,13 @@
     return "";
   }
 
-  function getBackendConfig() {
+  function getBackendConfig(accId) {
+    const targetAcc = accId || activeAccId();
     let mode = "offline";
     let customUrl = "";
     try {
-      mode = localStorage.getItem(BACKEND_MODE_KEY) || "offline";
-      customUrl = normalizeBackendUrl(localStorage.getItem(BACKEND_URL_KEY) || "");
+      mode = localStorage.getItem(scopedKey(BACKEND_MODE_KEY, targetAcc)) || "offline";
+      customUrl = normalizeBackendUrl(localStorage.getItem(scopedKey(BACKEND_URL_KEY, targetAcc)) || "");
     } catch (_) {}
     const nativeShell = isCapacitorNative();
     const sameOriginHttp =
@@ -175,29 +193,30 @@
 
   function setBackendConfig(next) {
     next = next || {};
-    const prevCfg = getBackendConfig();
-    const prevSessionOrigin = getSessionOrigin() || getEffectiveOriginKey(prevCfg);
+    const targetAcc = activeAccId();
+    const prevCfg = getBackendConfig(targetAcc);
+    const prevSessionOrigin = getSessionOrigin(targetAcc) || getEffectiveOriginKey(prevCfg);
     try {
       if (next.mode === "offline") {
-        localStorage.setItem(BACKEND_MODE_KEY, "offline");
+        localStorage.setItem(scopedKey(BACKEND_MODE_KEY, targetAcc), "offline");
       } else if (next.mode === "custom") {
-        localStorage.setItem(BACKEND_MODE_KEY, "custom");
+        localStorage.setItem(scopedKey(BACKEND_MODE_KEY, targetAcc), "custom");
       } else {
-        localStorage.setItem(BACKEND_MODE_KEY, "auto");
+        localStorage.setItem(scopedKey(BACKEND_MODE_KEY, targetAcc), "auto");
       }
       if (Object.prototype.hasOwnProperty.call(next, "url")) {
         const norm = normalizeBackendUrl(next.url);
-        if (norm) localStorage.setItem(BACKEND_URL_KEY, norm);
-        else localStorage.removeItem(BACKEND_URL_KEY);
+        if (norm) localStorage.setItem(scopedKey(BACKEND_URL_KEY, targetAcc), norm);
+        else localStorage.removeItem(scopedKey(BACKEND_URL_KEY, targetAcc));
       }
     } catch (_) {}
-    const cfg = getBackendConfig();
+    const cfg = getBackendConfig(targetAcc);
     const nextOrigin = getEffectiveOriginKey(cfg);
 
-    // 切换到了不同服务器时，清理旧服务器会话凭据，避免 Token/待传数据跨服发送
+    // 切换到了不同服务器时，清理当前账号的旧服务器会话凭据，避免 Token/待传数据跨服发送
     if (cfg.enabled && prevSessionOrigin && nextOrigin && nextOrigin !== prevSessionOrigin) {
       disconnectWs(false);
-      setSession("", null);
+      setSession("", null, "", targetAcc);
     } else if (!cfg.enabled) {
       disconnectWs(false);
     } else if (isLoggedIn() && navigator.onLine) {
@@ -240,7 +259,9 @@
 
   async function apiFetch(path, opts) {
     opts = opts || {};
-    const curOrigin = getEffectiveOriginKey(getBackendConfig());
+    const reqEpoch = syncEpoch;
+    const reqAccId = activeAccId();
+    const curOrigin = getEffectiveOriginKey(getBackendConfig(reqAccId));
     if (opts.expectedOrigin !== undefined && opts.expectedOrigin !== curOrigin) {
       return { ok: false, status: 0, aborted: true, data: { detail: "后端地址已变更，已取消跨服请求" } };
     }
@@ -248,47 +269,57 @@
       return { ok: false, status: 0, offline: true, data: { detail: "当前为离线单机模式，未连接后端服务" } };
     }
     const headers = Object.assign({ "Content-Type": "application/json" }, opts.headers || {});
-    const tok = getToken();
+    const tok = getToken(reqAccId);
     if (tok) headers.Authorization = "Bearer " + tok;
     const fetchOpts = Object.assign({ redirect: "error" }, opts, { headers });
     delete fetchOpts.expectedOrigin;
     const res = await fetch(resolveApiUrl(path), fetchOpts);
+    if (reqEpoch !== syncEpoch || reqAccId !== activeAccId()) {
+      return { ok: false, status: 0, aborted: true, data: { detail: "账号已切换，已丢弃旧请求响应" } };
+    }
     let data = null;
     try {
       data = await res.json();
     } catch (_) {
       data = null;
     }
+    if (reqEpoch !== syncEpoch || reqAccId !== activeAccId()) {
+      return { ok: false, status: 0, aborted: true, data: { detail: "账号已切换，已丢弃旧请求响应" } };
+    }
     return { ok: res.ok, status: res.status, data };
   }
 
-  function loadOutbox() {
+  function loadOutbox(accId) {
     try {
-      return JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]");
+      return JSON.parse(localStorage.getItem(scopedKey(OUTBOX_KEY, accId)) || "[]");
     } catch (_) {
       return [];
     }
   }
 
-  function saveOutbox(list) {
+  function saveOutbox(list, accId) {
     try {
-      localStorage.setItem(OUTBOX_KEY, JSON.stringify(list || []));
+      localStorage.setItem(scopedKey(OUTBOX_KEY, accId), JSON.stringify(list || []));
     } catch (_) {}
   }
 
   function queueTripSync(trip) {
     if (!trip || !trip.id || !isLoggedIn()) return;
-    const cfg = getBackendConfig();
-    const origin = getEffectiveOriginKey(cfg) || getSessionOrigin();
-    const outbox = loadOutbox().filter((x) => !(x.tripId === trip.id && (x.origin || origin) === origin));
+    const accId = activeAccId();
+    const u = getUser(accId);
+    const userId = u ? String(u.id || u.username || "") : "";
+    const cfg = getBackendConfig(accId);
+    const origin = getEffectiveOriginKey(cfg) || getSessionOrigin(accId);
+    const outbox = loadOutbox(accId).filter((x) => !(x.tripId === trip.id && (x.origin || origin) === origin));
     outbox.push({
       tripId: trip.id,
       origin,
+      userId,
       baseVersion: trip.version || null,
       payload: JSON.parse(JSON.stringify(trip)),
       at: Date.now(),
     });
-    saveOutbox(outbox);
+    saveOutbox(outbox, accId);
     if (!cfg.enabled) {
       updateStatusBadge();
       return;
@@ -354,39 +385,50 @@
   }
 
   async function flushOutbox() {
-    if (!isLoggedIn() || !navigator.onLine || !hasBackendOrigin()) return { flushed: 0 };
-    const cfg = getBackendConfig();
+    const reqEpoch = syncEpoch;
+    const reqAccId = activeAccId();
+    if (!isLoggedIn(reqAccId) || !navigator.onLine || !hasBackendOrigin()) return { flushed: 0 };
+    const cfg = getBackendConfig(reqAccId);
     const currentOrigin = getEffectiveOriginKey(cfg);
     if (!currentOrigin) return { flushed: 0 };
-    const snapshot = loadOutbox()
-      .filter((x) => x.origin === currentOrigin || (!x.origin && !cfg.customUrl && cfg.sameOriginHttp))
+    const curUser = getUser(reqAccId);
+    const currentUserId = curUser ? String(curUser.id || curUser.username || "") : "";
+    const snapshot = loadOutbox(reqAccId)
+      .filter((x) => {
+        const originMatch = x.origin === currentOrigin || (!x.origin && !cfg.customUrl && cfg.sameOriginHttp);
+        const userMatch = !x.userId || !currentUserId || x.userId === currentUserId;
+        return originMatch && userMatch;
+      })
       .map((x) => (x.origin ? x : Object.assign({}, x, { origin: currentOrigin })));
     if (!snapshot.length) return { flushed: 0 };
     let flushed = 0;
     for (const item of snapshot) {
-      if (getEffectiveOriginKey(getBackendConfig()) !== item.origin) break;
+      if (reqEpoch !== syncEpoch || reqAccId !== activeAccId()) break;
+      if (getEffectiveOriginKey(getBackendConfig(reqAccId)) !== item.origin) break;
       try {
         const r = await syncSingleTrip(item);
+        if (reqEpoch !== syncEpoch || reqAccId !== activeAccId()) break;
         if (r.ok) {
           flushed++;
-          // Re-read current outbox so edits queued mid-flight are NEVER overwritten
-          const cur = loadOutbox().filter(
+          const cur = loadOutbox(reqAccId).filter(
             (x) => !(x.tripId === item.tripId && (x.origin || currentOrigin) === item.origin && x.at <= item.at)
           );
-          saveOutbox(cur);
+          saveOutbox(cur, reqAccId);
         }
-        // On conflict (409) or transient error, keep item in outbox until resolved/retried
       } catch (_) {}
     }
-    updateStatusBadge();
-    return { flushed, remaining: loadOutbox().length };
+    if (reqEpoch === syncEpoch && reqAccId === activeAccId()) updateStatusBadge();
+    return { flushed, remaining: loadOutbox(reqAccId).length };
   }
 
   async function pullCloudTrips() {
+    const reqEpoch = syncEpoch;
+    const reqAccId = activeAccId();
     if (!isLoggedIn() || !hasBackendOrigin()) return [];
-    const reqOrigin = getEffectiveOriginKey(getBackendConfig());
+    const reqOrigin = getEffectiveOriginKey(getBackendConfig(reqAccId));
     const res = await apiFetch("/api/trips", { method: "GET", expectedOrigin: reqOrigin });
-    if (reqOrigin !== getEffectiveOriginKey(getBackendConfig())) return [];
+    if (reqEpoch !== syncEpoch || reqAccId !== activeAccId()) return [];
+    if (reqOrigin !== getEffectiveOriginKey(getBackendConfig(reqAccId))) return [];
     if (!res.ok || !res.data || !Array.isArray(res.data.trips)) return [];
     const payloads = res.data.trips.map((t) => t.payload).filter(Boolean);
     if (hooksRef.onCloudTripsPulled) hooksRef.onCloudTripsPulled(payloads);
@@ -413,12 +455,14 @@
       const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
       wsBase = `${proto}//${window.location.host}`;
     }
+    const wsEpoch = syncEpoch;
     const url = `${wsBase}/ws/trips/${encodeURIComponent(tripId)}?token=${encodeURIComponent(getToken())}`;
     try {
       ws = new WebSocket(url);
       wsTripId = tripId;
       wsOrigin = targetOrigin;
       ws.onmessage = (ev) => {
+        if (wsEpoch !== syncEpoch) return;
         try {
           const msg = JSON.parse(ev.data);
           if (msg.type === "presence") {
@@ -435,12 +479,13 @@
         } catch (_) {}
       };
       ws.onclose = () => {
+        if (wsEpoch !== syncEpoch) return;
         onlineUsers = [];
         updateStatusBadge();
         if (wsDesiredTripId && wsDesiredTripId === tripId && isLoggedIn() && navigator.onLine) {
           if (wsReconnectTimer) clearTimeout(wsReconnectTimer);
           wsReconnectTimer = setTimeout(() => {
-            if (wsDesiredTripId === tripId && isLoggedIn()) connectTripWs(tripId);
+            if (wsEpoch === syncEpoch && wsDesiredTripId === tripId && isLoggedIn()) connectTripWs(tripId);
           }, 3500);
         }
       };
@@ -507,6 +552,31 @@
     return merged;
   }
 
+  function pauseSyncForSwitch() {
+    syncEpoch++;
+    if (syncTimer) {
+      clearTimeout(syncTimer);
+      syncTimer = null;
+    }
+    disconnectWs(true);
+  }
+
+  function resumeSyncAfterSwitch(nextAccId) {
+    if (nextAccId) pinnedAccId = nextAccId;
+    else if (global.TravelLocalStore && global.TravelLocalStore.getActiveAccountId) {
+      pinnedAccId = global.TravelLocalStore.getActiveAccountId() || "default";
+    }
+    updateStatusBadge();
+    if (isLoggedIn() && navigator.onLine && hasBackendOrigin()) {
+      flushOutbox().catch(() => {});
+    }
+  }
+
+  function notifyAccountSwitched(nextAccId) {
+    pauseSyncForSwitch();
+    resumeSyncAfterSwitch(nextAccId);
+  }
+
   function updateAccountAvatarUI() {
     if (typeof document === "undefined") return;
     const btn = document.getElementById("btn-account-avatar");
@@ -514,27 +584,33 @@
     const nameEl = document.getElementById("account-brand-name");
     const subEl = document.getElementById("account-brand-sub");
     const u = getUser();
+    const activeAcc =
+      global.TravelLocalStore && global.TravelLocalStore.getActiveAccount
+        ? global.TravelLocalStore.getActiveAccount()
+        : null;
     const lp = getLocalProfile();
     const cfg = getBackendConfig();
-    const displayName = (u && (u.display_name || u.username)) || lp.nickname || "";
-    const logged = !!displayName;
+    const accColor = (activeAcc && activeAcc.avatarColor) || lp.avatarColor || "sky";
+    const accName = (activeAcc && activeAcc.displayName) || lp.nickname || "";
+    const displayName = (u && (u.display_name || u.username)) || (accName && accName !== "默认空间" ? accName : "");
+    const logged = !!(u || (activeAcc && (activeAcc.id !== "default" || (accName && accName !== "默认空间"))));
     if (btn) {
       btn.classList.toggle("is-logged", logged);
-      btn.style.background = AVATAR_GRADIENTS[lp.avatarColor] || AVATAR_GRADIENTS.sky;
+      btn.style.background = AVATAR_GRADIENTS[accColor] || AVATAR_GRADIENTS.sky;
     }
     if (glyph) {
       glyph.textContent = displayName ? Array.from(displayName)[0].toUpperCase() : "旅";
     }
     if (nameEl) {
-      nameEl.textContent = displayName || "旅途";
+      nameEl.textContent = displayName || (activeAcc && activeAcc.displayName) || "旅途";
     }
     if (subEl) {
       if (u) {
         subEl.textContent = cfg.enabled ? "云端账号 · 已连接" : "云端账号 · 离线";
-      } else if (lp.nickname) {
-        subEl.textContent = "本地账号 · 已登录";
+      } else if (activeAcc && (activeAcc.id !== "default" || (accName && accName !== "默认空间"))) {
+        subEl.textContent = activeAcc.pinHash ? "🔒 本地空间 · 已加锁" : "本地空间 · 已登录";
       } else {
-        subEl.textContent = "点击头像登录账号";
+        subEl.textContent = "点击头像切换 / 登录账号";
       }
     }
   }
@@ -621,61 +697,139 @@
   }
 
   function renderLocalProfileCardHtml() {
-    const lp = getLocalProfile();
+    const store = global.TravelLocalStore;
+    const reg = store && store.getRegistry ? store.getRegistry() : { activeAccountId: "default", accounts: [] };
+    const activeAcc = reg.accounts.find((a) => a.id === reg.activeAccountId) || { id: "default", displayName: "默认空间", avatarColor: "sky" };
     const u = getUser();
-    const activeName = (u && (u.display_name || u.username)) || lp.nickname || "";
     const colorBtns = Object.keys(AVATAR_GRADIENTS)
       .map(
         (k) =>
-          `<button type="button" class="avatar-color-chip ${lp.avatarColor === k ? "active" : ""}" data-av-color="${k}" style="background:${AVATAR_GRADIENTS[k]}" title="${k}"></button>`
+          `<button type="button" class="avatar-color-chip ${activeAcc.avatarColor === k ? "active" : ""}" data-av-color="${k}" style="background:${AVATAR_GRADIENTS[k]}" title="${k}"></button>`
       )
       .join("");
+
+    const spaceRows = reg.accounts
+      .map((acc) => {
+        const isCur = acc.id === activeAcc.id;
+        const grad = AVATAR_GRADIENTS[acc.avatarColor] || AVATAR_GRADIENTS.sky;
+        const initial = escapeHtml(Array.from(acc.displayName || "旅")[0].toUpperCase());
+        const cloudUser = getUser(acc.id);
+        const sub = cloudUser
+          ? `绑定云账号：${escapeHtml(cloudUser.display_name || cloudUser.username)}`
+          : acc.pinHash
+          ? "🔒 已设本机 PIN 锁 · 独立行程库"
+          : "独立本地行程库";
+        return (
+          `<div class="acc-space-row ${isCur ? "is-active" : ""}">` +
+          `<span class="acc-space-ava" style="background:${grad}">${initial}</span>` +
+          `<div class="acc-space-info"><strong>${escapeHtml(acc.displayName)}</strong><span>${sub}</span></div>` +
+          (isCur
+            ? `<span class="badge">当前使用</span>`
+            : `<button type="button" class="btn btn-primary btn-sm acc-switch-btn" data-acc-id="${escapeHtml(acc.id)}">切换</button>`) +
+          (acc.id !== "default" && !isCur
+            ? `<button type="button" class="btn btn-ghost btn-sm acc-del-btn" data-acc-id="${escapeHtml(acc.id)}" title="删除该本地空间">删除</button>`
+            : "") +
+          `</div>`
+        );
+      })
+      .join("");
+
     return (
       `<div class="collab-conn-card">` +
       `<div class="collab-conn-head">` +
-      `<span class="collab-conn-title">👤 账号档案（本机可用 · 同步后通用）</span>` +
-      `<span class="hint-text">${activeName ? "已登录：" + escapeHtml(activeName) : "当前游客状态"}</span>` +
+      `<span class="collab-conn-title">👤 多账号独立空间（离线可用 · 行程/装备/云同步按账号隔离）</span>` +
+      `<span class="hint-text">${u ? "云端：" + escapeHtml(u.display_name || u.username) : escapeHtml(activeAcc.displayName)}</span>` +
       `</div>` +
-      `<div class="collab-conn-row">` +
-      `<input id="local-profile-nick" placeholder="输入你的昵称（如：林深 / 旅行摄影师）" />` +
+      `<div class="acc-space-list">${spaceRows}</div>` +
+      `<div class="collab-conn-row" style="margin-top:8px;">` +
+      `<input id="local-profile-nick" placeholder="当前空间昵称" />` +
+      `<input id="local-profile-pin" type="password" placeholder="${activeAcc.pinHash ? "留空则清除 PIN 锁，或输入新 PIN" : "可选：设置切换 PIN 码"}" />` +
       `<div class="avatar-color-row">${colorBtns}</div>` +
-      `<button type="button" class="btn btn-primary btn-sm" id="btn-save-local-profile">保存本机账号</button>` +
-      (lp.nickname ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-clear-local-profile">退出</button>` : "") +
+      `<button type="button" class="btn btn-primary btn-sm" id="btn-save-local-profile">保存当前空间</button>` +
+      `</div>` +
+      `<div class="collab-conn-row" style="margin-top:8px;">` +
+      `<input id="new-acc-nick" placeholder="新建独立空间昵称（如：家庭旅行 / 摄影小号）" />` +
+      `<input id="new-acc-pin" type="password" placeholder="可选：新空间 PIN 码" />` +
+      `<button type="button" class="btn btn-ghost btn-sm" id="btn-create-local-acc">+ 新建并切换</button>` +
       `</div>` +
       `</div>`
     );
   }
 
   function wireLocalProfileCard(slot, trip) {
+    const store = global.TravelLocalStore;
+    const activeAcc = store && store.getActiveAccount ? store.getActiveAccount() : null;
     const nickIn = slot.querySelector("#local-profile-nick");
-    if (nickIn) nickIn.value = getLocalProfile().nickname || "";
+    if (nickIn && activeAcc) nickIn.value = activeAcc.displayName || "";
+
     slot.querySelectorAll("[data-av-color]").forEach((btn) => {
-      btn.onclick = () => {
-        setLocalProfile({ avatarColor: btn.getAttribute("data-av-color") });
+      btn.onclick = async () => {
+        const col = btn.getAttribute("data-av-color");
+        if (store && store.updateAccountMeta && activeAcc) {
+          await store.updateAccountMeta(activeAcc.id, { avatarColor: col });
+        }
+        setLocalProfile({ avatarColor: col });
         slot.querySelectorAll("[data-av-color]").forEach((x) => x.classList.toggle("active", x === btn));
       };
     });
+
     const saveBtn = slot.querySelector("#btn-save-local-profile");
     if (saveBtn) {
-      saveBtn.onclick = () => {
+      saveBtn.onclick = async () => {
         const nick = nickIn ? nickIn.value.trim() : "";
+        const pinIn = slot.querySelector("#local-profile-pin");
+        const pinVal = pinIn ? pinIn.value.trim() : "";
         if (!nick) {
           hooksRef.toast && hooksRef.toast("请先输入昵称");
           return;
         }
+        if (store && store.updateAccountMeta && activeAcc) {
+          await store.updateAccountMeta(activeAcc.id, { displayName: nick, pin: pinVal });
+        }
         setLocalProfile({ nickname: nick });
-        hooksRef.toast && hooksRef.toast("已登录本机账号：" + nick);
+        hooksRef.toast && hooksRef.toast("已保存当前账号空间：" + nick);
         openCollabModal(trip);
       };
     }
-    const clrBtn = slot.querySelector("#btn-clear-local-profile");
-    if (clrBtn) {
-      clrBtn.onclick = () => {
-        setLocalProfile({ nickname: "" });
-        hooksRef.toast && hooksRef.toast("已退出本机账号");
-        openCollabModal(trip);
+
+    const createBtn = slot.querySelector("#btn-create-local-acc");
+    if (createBtn) {
+      createBtn.onclick = async () => {
+        const newNick = (slot.querySelector("#new-acc-nick") && slot.querySelector("#new-acc-nick").value.trim()) || "";
+        const newPin = (slot.querySelector("#new-acc-pin") && slot.querySelector("#new-acc-pin").value.trim()) || "";
+        if (!newNick) {
+          hooksRef.toast && hooksRef.toast("请输入新账号空间昵称");
+          return;
+        }
+        if (store && store.createLocalAccount) {
+          const created = await store.createLocalAccount({ displayName: newNick, avatarColor: "teal", pin: newPin });
+          if (hooksRef.onSwitchAccount) {
+            const switched = await hooksRef.onSwitchAccount(created.id);
+            if (switched) openCollabModal(null);
+          }
+        }
       };
     }
+
+    slot.querySelectorAll(".acc-switch-btn").forEach((btn) => {
+      btn.onclick = async () => {
+        const targetId = btn.getAttribute("data-acc-id");
+        if (hooksRef.onSwitchAccount) {
+          const ok = await hooksRef.onSwitchAccount(targetId);
+          if (ok) openCollabModal(null);
+        }
+      };
+    });
+
+    slot.querySelectorAll(".acc-del-btn").forEach((btn) => {
+      btn.onclick = () => {
+        const targetId = btn.getAttribute("data-acc-id");
+        if (store && store.deleteLocalAccount && store.deleteLocalAccount(targetId)) {
+          hooksRef.toast && hooksRef.toast("已删除该本地账号空间");
+          openCollabModal(trip);
+        }
+      };
+    });
   }
 
   function renderConnectionCardHtml() {
@@ -811,23 +965,28 @@
         const password = slot.querySelector("#auth-pwd").value;
         const display_name = slot.querySelector("#auth-nick").value.trim();
         const msg = slot.querySelector("#auth-msg");
-        const requestOrigin = getEffectiveOriginKey(getBackendConfig());
+        const reqEpoch = syncEpoch;
+        const reqAccId = activeAccId();
+        const requestOrigin = getEffectiveOriginKey(getBackendConfig(reqAccId));
         const res = await apiFetch(isReg ? "/api/auth/register" : "/api/auth/login", {
           method: "POST",
           expectedOrigin: requestOrigin,
           body: JSON.stringify(isReg ? { username, password, display_name } : { username, password }),
         });
-        if (requestOrigin !== getEffectiveOriginKey(getBackendConfig())) {
-          msg.textContent = "后端地址已切换，请重新登录当前服务器";
+        if (reqEpoch !== syncEpoch || reqAccId !== activeAccId() || requestOrigin !== getEffectiveOriginKey(getBackendConfig(reqAccId))) {
+          msg.textContent = "账号或服务器已切换，请重新登录";
           return;
         }
         if (!res.ok) {
           msg.textContent = (res.data && res.data.detail) || "请求失败";
           return;
         }
-        setSession(res.data.access_token, res.data.user, requestOrigin);
+        syncEpoch++;
+        const loginEpoch = syncEpoch;
+        setSession(res.data.access_token, res.data.user, requestOrigin, reqAccId);
         updateStatusBadge();
         await pullCloudTrips();
+        if (loginEpoch !== syncEpoch || reqAccId !== activeAccId()) return;
         if (trip) {
           queueTripSync(trip);
           if (trip.version) connectTripWs(trip.id);
@@ -852,8 +1011,9 @@
     wireConnectionCard(slot, trip);
 
     slot.querySelector("#btn-do-logout").onclick = () => {
+      syncEpoch++;
       setSession("", null);
-      disconnectWs();
+      disconnectWs(true);
       updateStatusBadge();
       openCollabModal(trip);
     };
@@ -985,5 +1145,8 @@
     openCollabModal,
     openConflictModal,
     updateStatusBadge,
+    pauseSyncForSwitch,
+    resumeSyncAfterSwitch,
+    notifyAccountSwitched,
   };
 })(typeof window !== "undefined" ? window : globalThis);

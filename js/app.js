@@ -1580,9 +1580,30 @@
     return packed;
   }
 
+  let accountEpoch = 0;
+  let isSwitchingAccount = false;
+  let pageAccountId = null;
+  let pageStorageKey = null;
+
+  function activeStorageKey() {
+    if (pageStorageKey) return pageStorageKey;
+    if (window.TravelLocalStore && TravelLocalStore.getActiveAccount) {
+      const acc = TravelLocalStore.getActiveAccount();
+      pageAccountId = acc.id;
+      pageStorageKey = acc.storageKey || STORAGE_KEY;
+      return pageStorageKey;
+    }
+    return STORAGE_KEY;
+  }
+
   function load() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const key = activeStorageKey();
+      const raw = localStorage.getItem(key);
+      state.trips = [];
+      state.activeId = null;
+      state.rates = { USD: 7.2, EUR: 7.8, JPY: 0.048, HKD: 0.92 };
+      gearList = [];
       if (raw) {
         const data = JSON.parse(raw);
         if (Array.isArray(data.trips)) {
@@ -1615,6 +1636,7 @@
 
   function save() {
     try {
+      const key = activeStorageKey();
       const payload = {
         trips: state.trips,
         activeId: state.activeId,
@@ -1622,12 +1644,87 @@
         gearList,
       };
       if (window.TravelLocalStore && TravelLocalStore.saveState) {
-        TravelLocalStore.saveState(STORAGE_KEY, payload);
+        TravelLocalStore.saveState(key, payload);
       } else {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+        localStorage.setItem(key, JSON.stringify(payload));
       }
     } catch (e) {
       toast("保存失败");
+    }
+  }
+
+  async function switchAccountSpace(targetAccountId) {
+    if (isSwitchingAccount) return false;
+    if (!window.TravelLocalStore || !TravelLocalStore.getRegistry) return false;
+    const reg = TravelLocalStore.getRegistry();
+    const targetAcc = reg.accounts.find((a) => a.id === targetAccountId);
+    if (!targetAcc) return false;
+
+    isSwitchingAccount = true;
+    try {
+      if (targetAcc.pinHash) {
+        const pin = window.prompt(`请输入「${targetAcc.displayName}」的本地解锁 PIN 码：`, "");
+        if (pin == null) return false;
+        const ok = await TravelLocalStore.verifyPin(targetAcc, pin);
+        if (!ok) {
+          toast("PIN 码错误，已取消切换");
+          return false;
+        }
+      }
+
+      if (window.TravelSyncClient && TravelSyncClient.pauseSyncForSwitch) {
+        TravelSyncClient.pauseSyncForSwitch();
+      }
+
+      const curKey = activeStorageKey();
+      const flushRes = await TravelLocalStore.flushState(curKey, {
+        trips: state.trips,
+        activeId: state.activeId,
+        rates: state.rates,
+        gearList,
+      });
+      if (!flushRes || !flushRes.ok) {
+        toast("当前账号保存失败，已中止切换以防数据丢失");
+        return false;
+      }
+
+      accountEpoch++;
+      const myEpoch = accountEpoch;
+      TravelLocalStore.setActiveAccountId(targetAccountId);
+      pageAccountId = targetAcc.id;
+      pageStorageKey = targetAcc.storageKey || STORAGE_KEY;
+      state.openDays = {};
+      undoStack.length = 0;
+      load();
+      renderAll();
+
+      const newKey = activeStorageKey();
+      await TravelLocalStore.initAndLoad(
+        newKey,
+        (idbData) => {
+          if (myEpoch !== accountEpoch) return;
+          if (Array.isArray(idbData.trips)) {
+            state.trips = idbData.trips.map((t) => normalizeTrip(t));
+            state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
+          }
+          if (idbData.rates) state.rates = Object.assign({ USD: 7.2, EUR: 7.8, JPY: 0.048, HKD: 0.92 }, idbData.rates);
+          if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
+          renderAll();
+        },
+        { isCurrent: () => myEpoch === accountEpoch }
+      );
+      if (myEpoch !== accountEpoch) return false;
+      if (window.TravelSyncClient && TravelSyncClient.resumeSyncAfterSwitch) {
+        TravelSyncClient.resumeSyncAfterSwitch(targetAcc.id);
+      }
+      if (activeTrip()) {
+        scheduleMapRefresh(true);
+        loadWeather(true);
+      }
+      toast(`已切换至账号空间：${targetAcc.displayName}`);
+      return true;
+    } finally {
+      isSwitchingAccount = false;
     }
   }
 
@@ -5526,8 +5623,10 @@
     $("import-file").addEventListener("change", (e) => {
       const f = e.target.files && e.target.files[0];
       if (!f) return;
+      const importEpoch = accountEpoch;
       const reader = new FileReader();
       reader.onload = () => {
+        if (importEpoch !== accountEpoch) return;
         try {
           const data = JSON.parse(reader.result);
           let trips = [];
@@ -6394,6 +6493,7 @@
         onWsSpotEvent: (msg) => {
           toast(`${(msg.actor && msg.actor.display_name) || "旅伴"} 更新了机位互动`);
         },
+        onSwitchAccount: (targetAccountId) => switchAccountSpace(targetAccountId),
       });
       const tCur = activeTrip();
       if (tCur && tCur.id && TravelSyncClient.isLoggedIn()) {
@@ -6651,15 +6751,21 @@
     renderAll();
     // 异步从 IndexedDB 校验/迁移大容量本地数据
     if (window.TravelLocalStore && TravelLocalStore.initAndLoad) {
-      TravelLocalStore.initAndLoad(STORAGE_KEY, (idbData) => {
-        if (Array.isArray(idbData.trips)) {
-          state.trips = idbData.trips.map((t) => normalizeTrip(t));
-          state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
-        }
-        if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
-        if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
-        renderAll();
-      }).catch(() => {});
+      const myEpoch = accountEpoch;
+      TravelLocalStore.initAndLoad(
+        activeStorageKey(),
+        (idbData) => {
+          if (myEpoch !== accountEpoch) return;
+          if (Array.isArray(idbData.trips)) {
+            state.trips = idbData.trips.map((t) => normalizeTrip(t));
+            state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
+          }
+          if (idbData.rates) state.rates = Object.assign(state.rates, idbData.rates);
+          if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
+          renderAll();
+        },
+        { isCurrent: () => myEpoch === accountEpoch }
+      ).catch(() => {});
     }
     // 灵感区默认按锚定城市渲染动态 pills（无行程时用上海）
     renderDestPickGrid(activeTrip());

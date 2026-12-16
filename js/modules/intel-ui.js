@@ -16,7 +16,8 @@
 
   function loadLocalCards() {
     try {
-      return JSON.parse(localStorage.getItem(LOCAL_INTEL_KEY) || "[]");
+      const k = (global.TravelLocalStore && global.TravelLocalStore.getActiveIntelKey()) || LOCAL_INTEL_KEY;
+      return JSON.parse(localStorage.getItem(k) || "[]");
     } catch (_) {
       return [];
     }
@@ -24,7 +25,8 @@
 
   function saveLocalCards(cards) {
     try {
-      localStorage.setItem(LOCAL_INTEL_KEY, JSON.stringify(cards || []));
+      const k = (global.TravelLocalStore && global.TravelLocalStore.getActiveIntelKey()) || LOCAL_INTEL_KEY;
+      localStorage.setItem(k, JSON.stringify(cards || []));
     } catch (_) {}
   }
 
@@ -494,8 +496,11 @@
       } else {
         const statEl = slot.querySelector("#set-storage-stat");
         if (statEl && global.TravelLocalStore && global.TravelLocalStore.getStorageStats) {
-          global.TravelLocalStore.getStorageStats("travel_planner_v1").then((st) => {
-            statEl.textContent = `本机存储引擎：${st.engine} · 已存 ${st.tripsCount} 个行程（约 ${st.estimatedKB} KB）`;
+          const activeKey = global.TravelLocalStore.getActiveStorageKey
+            ? global.TravelLocalStore.getActiveStorageKey()
+            : "travel_planner_v1";
+          global.TravelLocalStore.getStorageStats(activeKey).then((st) => {
+            statEl.textContent = `本机存储引擎：${st.engine} · 当前空间 ${st.tripsCount} 个行程（约 ${st.estimatedKB} KB）`;
           }).catch(() => {});
         }
         slot.querySelector("#set-open-sync").onclick = () => {
