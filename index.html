@@ -22,10 +22,13 @@
   <div class="app" id="app-shell">
     <aside class="sidebar" id="sidebar" aria-label="行程侧栏">
       <div class="brand">
-        <span class="brand-mark" aria-hidden="true"></span>
+        <button type="button" class="brand-mark account-avatar-btn" id="btn-account-avatar" title="登录账号 / 管理个人资料与云同步">
+          <span class="avatar-glyph" id="account-avatar-glyph">旅</span>
+          <span class="avatar-dot" id="account-avatar-dot" aria-hidden="true"></span>
+        </button>
         <div class="brand-text">
-          <h1>旅途</h1>
-          <p>Fluid Travel</p>
+          <h1 id="account-brand-name">旅途</h1>
+          <p id="account-brand-sub">点击头像登录账号</p>
         </div>
         <button type="button" class="btn btn-ghost btn-sm sidebar-toggle" id="btn-sidebar-collapse" title="收起侧栏" aria-expanded="true" aria-controls="sidebar">
           ⟨
@@ -105,7 +108,7 @@
         <header class="workspace-top">
           <input class="trip-title-input" id="trip-title" placeholder="给这段旅程起个名字" />
           <div class="trip-header-actions">
-            <button type="button" class="btn btn-primary btn-sm" id="btn-collab-sync" title="默认单机运行，添加云同步接口后可跨端同步与协作">☁️ <span id="sync-status-badge">云同步</span></button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-collab-sync" title="默认单机运行，添加云同步接口后可跨端同步与协作">☁️ <span id="sync-status-badge">云同步</span></button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-city-intel" title="可复用城市攻略情报库（美食/避坑/门票/雨备）">📚 攻略库</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-guide-import-top" title="识别链接、图片、PDF、表格或文本一键导入行程">✦ 导入攻略</button>
             <button type="button" class="btn btn-primary btn-sm" id="btn-regen" title="根据当前目的地与天数重新生成日程方案">🎲 重抽日程</button>

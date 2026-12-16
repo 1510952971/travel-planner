@@ -6408,6 +6408,9 @@
     bindOptionalBtn("btn-collab-sync", () => {
       if (window.TravelSyncClient) TravelSyncClient.openCollabModal(activeTrip());
     });
+    bindOptionalBtn("btn-account-avatar", () => {
+      if (window.TravelSyncClient) TravelSyncClient.openCollabModal(activeTrip());
+    });
     bindOptionalBtn("btn-collab-sync-sidebar", () => {
       if (window.TravelSyncClient) TravelSyncClient.openCollabModal(activeTrip());
     });

@@ -14,6 +14,15 @@
   const BACKEND_URL_KEY = "travel_backend_url_v1";
   const BACKEND_MODE_KEY = "travel_backend_mode_v1";
   const SESSION_ORIGIN_KEY = "travel_session_origin_v1";
+  const LOCAL_PROFILE_KEY = "travel_local_profile_v1";
+
+  const AVATAR_GRADIENTS = {
+    sky: "linear-gradient(135deg, #60a5fa 0%, #3b82f6 55%, #2563eb 100%)",
+    teal: "linear-gradient(135deg, #2dd4bf 0%, #0ea5e9 100%)",
+    sunset: "linear-gradient(135deg, #fb923c 0%, #ec4899 100%)",
+    violet: "linear-gradient(135deg, #a78bfa 0%, #6366f1 100%)",
+    emerald: "linear-gradient(135deg, #34d399 0%, #059669 100%)",
+  };
 
   let ws = null;
   let wsTripId = null;
@@ -470,8 +479,69 @@
     } catch (_) {}
   }
 
+  function getLocalProfile() {
+    try {
+      const p = JSON.parse(localStorage.getItem(LOCAL_PROFILE_KEY) || "{}") || {};
+      return {
+        nickname: String(p.nickname || "").trim(),
+        avatarColor: AVATAR_GRADIENTS[p.avatarColor] ? p.avatarColor : "sky",
+      };
+    } catch (_) {
+      return { nickname: "", avatarColor: "sky" };
+    }
+  }
+
+  function setLocalProfile(next) {
+    next = next || {};
+    const cur = getLocalProfile();
+    const merged = {
+      nickname: Object.prototype.hasOwnProperty.call(next, "nickname")
+        ? String(next.nickname || "").trim().slice(0, 24)
+        : cur.nickname,
+      avatarColor: AVATAR_GRADIENTS[next.avatarColor] ? next.avatarColor : cur.avatarColor,
+    };
+    try {
+      localStorage.setItem(LOCAL_PROFILE_KEY, JSON.stringify(merged));
+    } catch (_) {}
+    updateStatusBadge();
+    return merged;
+  }
+
+  function updateAccountAvatarUI() {
+    if (typeof document === "undefined") return;
+    const btn = document.getElementById("btn-account-avatar");
+    const glyph = document.getElementById("account-avatar-glyph");
+    const nameEl = document.getElementById("account-brand-name");
+    const subEl = document.getElementById("account-brand-sub");
+    const u = getUser();
+    const lp = getLocalProfile();
+    const cfg = getBackendConfig();
+    const displayName = (u && (u.display_name || u.username)) || lp.nickname || "";
+    const logged = !!displayName;
+    if (btn) {
+      btn.classList.toggle("is-logged", logged);
+      btn.style.background = AVATAR_GRADIENTS[lp.avatarColor] || AVATAR_GRADIENTS.sky;
+    }
+    if (glyph) {
+      glyph.textContent = displayName ? Array.from(displayName)[0].toUpperCase() : "旅";
+    }
+    if (nameEl) {
+      nameEl.textContent = displayName || "旅途";
+    }
+    if (subEl) {
+      if (u) {
+        subEl.textContent = cfg.enabled ? "云端账号 · 已连接" : "云端账号 · 离线";
+      } else if (lp.nickname) {
+        subEl.textContent = "本地账号 · 已登录";
+      } else {
+        subEl.textContent = "点击头像登录账号";
+      }
+    }
+  }
+
   function updateStatusBadge() {
     if (typeof document === "undefined") return;
+    updateAccountAvatarUI();
     const cfg = getBackendConfig();
     const u = getUser();
     const pending = loadOutbox().length;
@@ -548,6 +618,64 @@
       }
       mask.classList.add("hidden");
     };
+  }
+
+  function renderLocalProfileCardHtml() {
+    const lp = getLocalProfile();
+    const u = getUser();
+    const activeName = (u && (u.display_name || u.username)) || lp.nickname || "";
+    const colorBtns = Object.keys(AVATAR_GRADIENTS)
+      .map(
+        (k) =>
+          `<button type="button" class="avatar-color-chip ${lp.avatarColor === k ? "active" : ""}" data-av-color="${k}" style="background:${AVATAR_GRADIENTS[k]}" title="${k}"></button>`
+      )
+      .join("");
+    return (
+      `<div class="collab-conn-card">` +
+      `<div class="collab-conn-head">` +
+      `<span class="collab-conn-title">👤 账号档案（本机可用 · 同步后通用）</span>` +
+      `<span class="hint-text">${activeName ? "已登录：" + escapeHtml(activeName) : "当前游客状态"}</span>` +
+      `</div>` +
+      `<div class="collab-conn-row">` +
+      `<input id="local-profile-nick" placeholder="输入你的昵称（如：林深 / 旅行摄影师）" />` +
+      `<div class="avatar-color-row">${colorBtns}</div>` +
+      `<button type="button" class="btn btn-primary btn-sm" id="btn-save-local-profile">保存本机账号</button>` +
+      (lp.nickname ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-clear-local-profile">退出</button>` : "") +
+      `</div>` +
+      `</div>`
+    );
+  }
+
+  function wireLocalProfileCard(slot, trip) {
+    const nickIn = slot.querySelector("#local-profile-nick");
+    if (nickIn) nickIn.value = getLocalProfile().nickname || "";
+    slot.querySelectorAll("[data-av-color]").forEach((btn) => {
+      btn.onclick = () => {
+        setLocalProfile({ avatarColor: btn.getAttribute("data-av-color") });
+        slot.querySelectorAll("[data-av-color]").forEach((x) => x.classList.toggle("active", x === btn));
+      };
+    });
+    const saveBtn = slot.querySelector("#btn-save-local-profile");
+    if (saveBtn) {
+      saveBtn.onclick = () => {
+        const nick = nickIn ? nickIn.value.trim() : "";
+        if (!nick) {
+          hooksRef.toast && hooksRef.toast("请先输入昵称");
+          return;
+        }
+        setLocalProfile({ nickname: nick });
+        hooksRef.toast && hooksRef.toast("已登录本机账号：" + nick);
+        openCollabModal(trip);
+      };
+    }
+    const clrBtn = slot.querySelector("#btn-clear-local-profile");
+    if (clrBtn) {
+      clrBtn.onclick = () => {
+        setLocalProfile({ nickname: "" });
+        hooksRef.toast && hooksRef.toast("已退出本机账号");
+        openCollabModal(trip);
+      };
+    }
   }
 
   function renderConnectionCardHtml() {
@@ -639,28 +767,32 @@
   }
 
   async function openCollabModal(trip) {
-    const mask = ensureModal("collab-sync-mask", "云同步与协同设置");
+    const mask = ensureModal("collab-sync-mask", "账号登录与云同步设置");
     const slot = mask.querySelector(".modal-body-slot");
     const user = getUser();
+    const profileHtml = renderLocalProfileCardHtml();
     const connHtml = renderConnectionCardHtml();
     const cfg = getBackendConfig();
 
     if (!cfg.enabled) {
       slot.innerHTML =
+        profileHtml +
         connHtml +
         `<div class="collab-offline-note">` +
         `<p class="modal-desc">当前正在使用<strong>本地离线存储</strong>。行程编辑、SunCalc 摄影机位、器材清单、单文件离线路书导出均可 0 网络直接使用。</p>` +
-        `<p class="hint-text">若需多台手机/电脑实时同步：在电脑运行 <code>scripts\\start-web.bat</code> 或部署 Docker 后，点击上方「连接后端」并填入地址即可；离线期间修改会在重新连上后自动续传。</p>` +
+        `<p class="hint-text">若需多台手机/电脑实时同步：配置上方云同步接口并启用后，即可注册/登录云端账号进行跨端同步。</p>` +
         `</div>`;
       mask.classList.remove("hidden");
+      wireLocalProfileCard(slot, trip);
       wireConnectionCard(slot, trip);
       return;
     }
 
     if (!isLoggedIn()) {
       slot.innerHTML =
+        profileHtml +
         connHtml +
-        `<p class="modal-desc">登录账号后可跨端云端同步、多人实时协作、查看操作历史并回滚。（不登录仍可纯本地离线使用）</p>` +
+        `<p class="modal-desc">登录云端账号后可跨端云同步、多人实时协作、查看操作历史并回滚。</p>` +
         `<div class="collab-auth-grid">` +
         `<input id="auth-user" placeholder="用户名或邮箱" />` +
         `<input id="auth-pwd" type="password" placeholder="密码（注册至少6位）" />` +
@@ -671,6 +803,7 @@
         `<button type="button" class="btn btn-primary" id="btn-do-login">登录</button>` +
         `</div><p class="hint-text" id="auth-msg"></p>`;
       mask.classList.remove("hidden");
+      wireLocalProfileCard(slot, trip);
       wireConnectionCard(slot, trip);
 
       const handleAuth = async (isReg) => {
@@ -707,13 +840,15 @@
     }
 
     slot.innerHTML =
+      profileHtml +
       connHtml +
-      `<div class="collab-user-bar">当前账号：<strong>${user ? (user.display_name || user.username) : ""}</strong> · ` +
+      `<div class="collab-user-bar">当前云端账号：<strong>${escapeHtml(user ? (user.display_name || user.username) : "")}</strong> · ` +
       `<button type="button" class="btn btn-ghost btn-sm" id="btn-sync-now">立即双向同步</button> ` +
       `<button type="button" class="btn btn-ghost btn-sm" id="btn-do-logout">退出登录</button></div>` +
       `<div class="collab-join-bar"><input id="inv-accept-tok" placeholder="粘贴好友邀请码加入行程…" /><button type="button" class="btn btn-primary btn-sm" id="btn-inv-accept">加入</button></div>` +
       `<div id="collab-trip-sec" class="collab-trip-sec">加载行程协同信息…</div>`;
     mask.classList.remove("hidden");
+    wireLocalProfileCard(slot, trip);
     wireConnectionCard(slot, trip);
 
     slot.querySelector("#btn-do-logout").onclick = () => {
