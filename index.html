@@ -35,7 +35,7 @@
       <div class="sidebar-body">
         <button type="button" class="btn btn-primary btn-block" id="btn-new-trip">灵感生成</button>
         <button type="button" class="btn btn-ghost btn-block" id="btn-blank-trip">空白画布</button>
-        <button type="button" class="btn btn-ghost btn-block sidebar-sync-btn" id="btn-collab-sync-sidebar" title="默认单机运行，配置云同步接口后可跨端同步">☁️ <span id="sidebar-sync-badge">云同步（单机）</span></button>
+        <button type="button" class="btn btn-ghost btn-block sidebar-sync-btn" id="btn-collab-sync-sidebar" title="默认单机运行，配置云同步接口后可跨端同步">☁️ <span id="sidebar-sync-badge">云同步</span></button>
 
         <!-- 中间可滚动区：避免被底部导出栏遮挡（flex-1 + overflow-y） -->
         <div class="sidebar-scroll">
@@ -44,12 +44,10 @@
           <ul class="trip-list" id="trip-list"></ul>
         </div>
 
-        <!-- 底部固定操作区（flex-shrink: 0，不随列表滚动） -->
-        <div class="sidebar-foot">
+        <!-- 底部固定操作区（单行紧凑排列） -->
+        <div class="sidebar-foot" style="flex-wrap:nowrap;justify-content:space-between;">
           <button type="button" class="btn btn-ghost btn-sm" id="btn-export-all" title="导出全部行程与装备库的 JSON 备份">💾 备份</button>
           <button type="button" class="btn btn-ghost btn-sm" id="btn-import" title="从 JSON 备份文件导入恢复">📂 恢复</button>
-          <button type="button" class="btn btn-primary btn-sm" id="btn-guide-import" title="识别攻略链接/图片/PDF/表格，一键导入行程">✦ 导入</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="btn-app-settings-sidebar" title="应用设置（外观、AI 模型、高德 Key、同步）">⚙️</button>
           <button type="button" class="btn btn-ghost btn-sm theme-toggle" id="btn-theme" title="快速切换 晴空流光 / 深海夜幕">◐</button>
           <input type="file" id="import-file" accept="application/json,.json" hidden />
         </div>
@@ -107,7 +105,7 @@
         <header class="workspace-top">
           <input class="trip-title-input" id="trip-title" placeholder="给这段旅程起个名字" />
           <div class="trip-header-actions">
-            <button type="button" class="btn btn-primary btn-sm" id="btn-collab-sync" title="默认单机运行，添加云同步接口后可跨端同步与协作">☁️ <span id="sync-status-badge">云同步（单机）</span></button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-collab-sync" title="默认单机运行，添加云同步接口后可跨端同步与协作">☁️ <span id="sync-status-badge">云同步</span></button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-city-intel" title="可复用城市攻略情报库（美食/避坑/门票/雨备）">📚 攻略库</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-guide-import-top" title="识别链接、图片、PDF、表格或文本一键导入行程">✦ 导入攻略</button>
             <button type="button" class="btn btn-primary btn-sm" id="btn-regen" title="根据当前目的地与天数重新生成日程方案">🎲 重抽日程</button>

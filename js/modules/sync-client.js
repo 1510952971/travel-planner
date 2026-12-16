@@ -477,7 +477,7 @@
     const pending = loadOutbox().length;
     let label = "本地游客";
     if (!cfg.enabled) {
-      label = pending ? `云同步 · 待传${pending}` : "云同步（单机）";
+      label = pending ? `云同步 · 待传${pending}` : "云同步";
     } else if (!u) {
       label = cfg.customUrl ? "云同步 · 未登录" : "云同步（未登录）";
     } else {

@@ -55,8 +55,8 @@
 .main select,
 .main textarea,
 .sidebar input[type="search"] {
-  border-color: var(--input-border, rgba(148, 163, 184, 0.44));
-  background: var(--input-bg, rgba(255, 255, 255, 0.82));
+  border: 1px solid var(--input-border, rgba(100, 116, 139, 0.4)) !important;
+  background: var(--input-bg, rgba(255, 255, 255, 0.9)) !important;
 }
 .settings-form-grid select,
 .ai-cfg-grid select,
