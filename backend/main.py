@@ -71,6 +71,14 @@ def service_worker():
     return JSONResponse({"detail": "Not found"}, status_code=404)
 
 
+@app.get("/manifest.webmanifest")
+def web_manifest():
+    mf_path = BASE_DIR / "manifest.webmanifest"
+    if mf_path.is_file():
+        return FileResponse(str(mf_path), media_type="application/manifest+json")
+    return JSONResponse({"detail": "Not found"}, status_code=404)
+
+
 @app.get("/README.md")
 def readme_file():
     p = BASE_DIR / "README.md"

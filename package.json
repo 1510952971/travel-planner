@@ -1,0 +1,18 @@
+{
+  "name": "fluid-travel",
+  "version": "2.0.0",
+  "private": true,
+  "description": "旅途 Fluid Travel — Web / PWA / Capacitor Mobile Shell",
+  "scripts": {
+    "web:prepare": "python scripts/prepare_mobile_web.py",
+    "cap:sync": "npm run web:prepare && npx cap sync android",
+    "cap:open:android": "npx cap open android"
+  },
+  "dependencies": {
+    "@capacitor/core": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/cli": "^7.0.0"
+  }
+}

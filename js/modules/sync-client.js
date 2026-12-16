@@ -11,12 +11,25 @@
   const TOKEN_KEY = "travel_auth_token_v1";
   const USER_KEY = "travel_auth_user_v1";
   const OUTBOX_KEY = "travel_sync_outbox_v1";
+  const BACKEND_URL_KEY = "travel_backend_url_v1";
+  const BACKEND_MODE_KEY = "travel_backend_mode_v1";
+  const SESSION_ORIGIN_KEY = "travel_session_origin_v1";
 
   let ws = null;
   let wsTripId = null;
+  let wsOrigin = "";
   let onlineUsers = [];
   let syncTimer = null;
   let hooksRef = {};
+
+  function escapeHtml(s) {
+    return String(s || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
 
   function getToken() {
     try {
@@ -34,29 +47,195 @@
     }
   }
 
-  function setSession(token, user) {
+  function setSession(token, user, boundOrigin) {
     try {
-      if (token) localStorage.setItem(TOKEN_KEY, token);
-      else localStorage.removeItem(TOKEN_KEY);
+      if (token) {
+        localStorage.setItem(TOKEN_KEY, token);
+        const curOrigin = boundOrigin || getEffectiveOriginKey(getBackendConfig());
+        if (curOrigin) localStorage.setItem(SESSION_ORIGIN_KEY, curOrigin);
+      } else {
+        localStorage.removeItem(TOKEN_KEY);
+        localStorage.removeItem(SESSION_ORIGIN_KEY);
+      }
       if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
       else localStorage.removeItem(USER_KEY);
     } catch (_) {}
+  }
+
+  function getSessionOrigin() {
+    try {
+      return localStorage.getItem(SESSION_ORIGIN_KEY) || "";
+    } catch (_) {
+      return "";
+    }
   }
 
   function isLoggedIn() {
     return !!getToken();
   }
 
+  function isCapacitorNative() {
+    if (typeof window === "undefined") return false;
+    const cap = window.Capacitor;
+    if (cap) {
+      if (typeof cap.isNativePlatform === "function") {
+        try {
+          if (cap.isNativePlatform()) return true;
+        } catch (_) {}
+      }
+      if (cap.platform && cap.platform !== "web") return true;
+    }
+    return /^capacitor:|^file:/i.test(window.location.protocol || "");
+  }
+
+  function normalizeBackendUrl(raw) {
+    let val = String(raw || "").trim().replace(/\/+$/, "");
+    if (!val || /[\s"'<>\\]/.test(val)) return "";
+    if (!/^https?:\/\//i.test(val)) {
+      val = /^(localhost|127\.0\.0\.1|\d{1,3}(?:\.\d{1,3}){3})(:\d+)?$/i.test(val)
+        ? "http://" + val
+        : "https://" + val;
+    }
+    try {
+      const u = new URL(val);
+      if (!/^https?:$/.test(u.protocol)) return "";
+      if (!/^[a-zA-Z0-9.-]+$/.test(u.hostname) && !/^\[[0-9a-fA-F:]+\]$/.test(u.hostname)) {
+        return "";
+      }
+      return u.origin;
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function getEffectiveOriginKey(cfg) {
+    if (!cfg || !cfg.enabled) return "";
+    if (cfg.activeOrigin) return cfg.activeOrigin;
+    if (cfg.sameOriginHttp && typeof window !== "undefined" && window.location) {
+      return window.location.origin || "";
+    }
+    return "";
+  }
+
+  function getBackendConfig() {
+    let mode = "auto";
+    let customUrl = "";
+    try {
+      mode = localStorage.getItem(BACKEND_MODE_KEY) || "auto";
+      customUrl = normalizeBackendUrl(localStorage.getItem(BACKEND_URL_KEY) || "");
+    } catch (_) {}
+    const nativeShell = isCapacitorNative();
+    const sameOriginHttp =
+      typeof window !== "undefined" &&
+      !nativeShell &&
+      /^https?:$/.test(window.location.protocol || "");
+
+    if (mode === "offline") {
+      return { mode: "offline", customUrl, activeOrigin: "", isNativeShell: nativeShell, sameOriginHttp, enabled: false };
+    }
+    if (customUrl) {
+      return { mode: mode === "custom" ? "custom" : "auto", customUrl, activeOrigin: customUrl, isNativeShell: nativeShell, sameOriginHttp, enabled: true };
+    }
+    if (sameOriginHttp) {
+      return { mode: "auto", customUrl: "", activeOrigin: "", isNativeShell: false, sameOriginHttp: true, enabled: true };
+    }
+    return { mode: "auto", customUrl: "", activeOrigin: "", isNativeShell: nativeShell, sameOriginHttp: false, enabled: false };
+  }
+
   function hasBackendOrigin() {
-    return typeof window !== "undefined" && /^https?:/.test(window.location.origin || "");
+    return getBackendConfig().enabled;
+  }
+
+  function resolveApiUrl(path) {
+    const p = String(path || "");
+    if (/^https?:\/\//i.test(p)) return p;
+    const cfg = getBackendConfig();
+    if (cfg.activeOrigin) {
+      return cfg.activeOrigin + (p.startsWith("/") ? p : "/" + p);
+    }
+    return p;
+  }
+
+  function setBackendConfig(next) {
+    next = next || {};
+    const prevCfg = getBackendConfig();
+    const prevSessionOrigin = getSessionOrigin() || getEffectiveOriginKey(prevCfg);
+    try {
+      if (next.mode === "offline") {
+        localStorage.setItem(BACKEND_MODE_KEY, "offline");
+      } else if (next.mode === "custom") {
+        localStorage.setItem(BACKEND_MODE_KEY, "custom");
+      } else {
+        localStorage.setItem(BACKEND_MODE_KEY, "auto");
+      }
+      if (Object.prototype.hasOwnProperty.call(next, "url")) {
+        const norm = normalizeBackendUrl(next.url);
+        if (norm) localStorage.setItem(BACKEND_URL_KEY, norm);
+        else localStorage.removeItem(BACKEND_URL_KEY);
+      }
+    } catch (_) {}
+    const cfg = getBackendConfig();
+    const nextOrigin = getEffectiveOriginKey(cfg);
+
+    // 切换到了不同服务器时，清理旧服务器会话凭据，避免 Token/待传数据跨服发送
+    if (cfg.enabled && prevSessionOrigin && nextOrigin && nextOrigin !== prevSessionOrigin) {
+      disconnectWs(false);
+      setSession("", null);
+    } else if (!cfg.enabled) {
+      disconnectWs(false);
+    } else if (isLoggedIn() && navigator.onLine) {
+      if (wsOrigin && wsOrigin !== nextOrigin) disconnectWs(false);
+      flushOutbox().catch(() => {});
+      if (wsDesiredTripId) connectTripWs(wsDesiredTripId);
+    }
+    updateStatusBadge();
+    return cfg;
+  }
+
+  async function testBackendConnection(rawUrl) {
+    const targetOrigin = rawUrl ? normalizeBackendUrl(rawUrl) : getBackendConfig().activeOrigin;
+    if (rawUrl && !targetOrigin) {
+      return { ok: false, detail: "地址格式无效，请输入 http(s)://IP或域名[:端口]" };
+    }
+    const base = targetOrigin || (getBackendConfig().sameOriginHttp ? "" : "");
+    if (!targetOrigin && !getBackendConfig().sameOriginHttp) {
+      return { ok: false, detail: "请先输入后端服务地址" };
+    }
+    const url = (base || "") + "/api/health";
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
+    try {
+      const res = await fetch(url, { method: "GET", signal: ctrl ? ctrl.signal : undefined });
+      if (timer) clearTimeout(timer);
+      let data = null;
+      try {
+        data = await res.json();
+      } catch (_) {}
+      if (res.ok && data && data.service === "fluid-travel") {
+        return { ok: true, origin: targetOrigin || window.location.origin, detail: "连接成功 · Fluid Travel 服务在线" };
+      }
+      return { ok: false, detail: `服务响应异常 (${res.status})` };
+    } catch (err) {
+      if (timer) clearTimeout(timer);
+      return { ok: false, detail: (err && err.message) || "无法连接到后端（请检查地址、端口与防火墙）" };
+    }
   }
 
   async function apiFetch(path, opts) {
     opts = opts || {};
+    const curOrigin = getEffectiveOriginKey(getBackendConfig());
+    if (opts.expectedOrigin !== undefined && opts.expectedOrigin !== curOrigin) {
+      return { ok: false, status: 0, aborted: true, data: { detail: "后端地址已变更，已取消跨服请求" } };
+    }
+    if (!hasBackendOrigin() && !/^https?:\/\//i.test(String(path || ""))) {
+      return { ok: false, status: 0, offline: true, data: { detail: "当前为离线单机模式，未连接后端服务" } };
+    }
     const headers = Object.assign({ "Content-Type": "application/json" }, opts.headers || {});
     const tok = getToken();
     if (tok) headers.Authorization = "Bearer " + tok;
-    const res = await fetch(path, Object.assign({}, opts, { headers }));
+    const fetchOpts = Object.assign({ redirect: "error" }, opts, { headers });
+    delete fetchOpts.expectedOrigin;
+    const res = await fetch(resolveApiUrl(path), fetchOpts);
     let data = null;
     try {
       data = await res.json();
@@ -81,15 +260,22 @@
   }
 
   function queueTripSync(trip) {
-    if (!trip || !trip.id || !isLoggedIn() || !hasBackendOrigin()) return;
-    const outbox = loadOutbox().filter((x) => x.tripId !== trip.id);
+    if (!trip || !trip.id || !isLoggedIn()) return;
+    const cfg = getBackendConfig();
+    const origin = getEffectiveOriginKey(cfg) || getSessionOrigin();
+    const outbox = loadOutbox().filter((x) => !(x.tripId === trip.id && (x.origin || origin) === origin));
     outbox.push({
       tripId: trip.id,
+      origin,
       baseVersion: trip.version || null,
       payload: JSON.parse(JSON.stringify(trip)),
       at: Date.now(),
     });
     saveOutbox(outbox);
+    if (!cfg.enabled) {
+      updateStatusBadge();
+      return;
+    }
     if (syncTimer) clearTimeout(syncTimer);
     syncTimer = setTimeout(() => {
       flushOutbox().catch(() => {});
@@ -99,11 +285,13 @@
   async function syncSingleTrip(entry) {
     const trip = entry.payload;
     if (!trip || !trip.id) return { ok: false };
+    const expectedOrigin = entry.origin || getEffectiveOriginKey(getBackendConfig());
     // Try PUT first if version exists; if 404 create via POST
     let res;
     if (entry.baseVersion != null) {
       res = await apiFetch(`/api/trips/${encodeURIComponent(trip.id)}`, {
         method: "PUT",
+        expectedOrigin,
         body: JSON.stringify({
           id: trip.id,
           title: trip.title,
@@ -115,43 +303,59 @@
       if (res.status === 404) {
         res = await apiFetch("/api/trips", {
           method: "POST",
+          expectedOrigin,
           body: JSON.stringify({ id: trip.id, title: trip.title, payload: trip, summary: "首次上传" }),
         });
       }
     } else {
       res = await apiFetch("/api/trips", {
         method: "POST",
+        expectedOrigin,
         body: JSON.stringify({ id: trip.id, title: trip.title, payload: trip, summary: "首次上传" }),
       });
     }
 
+    if (res.status === 409 && res.data) {
+      if (expectedOrigin !== getEffectiveOriginKey(getBackendConfig())) {
+        return { ok: false, aborted: true };
+      }
+      openConflictModal(res.data, trip);
+      return { ok: false, conflict: true };
+    }
     if (res.ok && res.data && res.data.payload) {
+      if (expectedOrigin !== getEffectiveOriginKey(getBackendConfig())) {
+        return { ok: false, aborted: true };
+      }
       // Only overwrite local state if no newer local edits entered outbox during the request
-      const latest = loadOutbox().find((x) => x.tripId === trip.id);
+      const latest = loadOutbox().find((x) => x.tripId === trip.id && (x.origin || expectedOrigin) === expectedOrigin);
       if (!latest || latest.at <= entry.at) {
         if (hooksRef.onRemoteTripSynced) hooksRef.onRemoteTripSynced(res.data.payload);
       }
       return { ok: true, data: res.data, syncedAt: entry.at };
-    }
-    if (res.status === 409 && res.data) {
-      openConflictModal(res.data, trip);
-      return { ok: false, conflict: true };
     }
     return { ok: false, error: (res.data && res.data.detail) || "同步失败" };
   }
 
   async function flushOutbox() {
     if (!isLoggedIn() || !navigator.onLine || !hasBackendOrigin()) return { flushed: 0 };
-    const snapshot = loadOutbox();
+    const cfg = getBackendConfig();
+    const currentOrigin = getEffectiveOriginKey(cfg);
+    if (!currentOrigin) return { flushed: 0 };
+    const snapshot = loadOutbox()
+      .filter((x) => x.origin === currentOrigin || (!x.origin && !cfg.customUrl && cfg.sameOriginHttp))
+      .map((x) => (x.origin ? x : Object.assign({}, x, { origin: currentOrigin })));
     if (!snapshot.length) return { flushed: 0 };
     let flushed = 0;
     for (const item of snapshot) {
+      if (getEffectiveOriginKey(getBackendConfig()) !== item.origin) break;
       try {
         const r = await syncSingleTrip(item);
         if (r.ok) {
           flushed++;
           // Re-read current outbox so edits queued mid-flight are NEVER overwritten
-          const cur = loadOutbox().filter((x) => !(x.tripId === item.tripId && x.at <= item.at));
+          const cur = loadOutbox().filter(
+            (x) => !(x.tripId === item.tripId && (x.origin || currentOrigin) === item.origin && x.at <= item.at)
+          );
           saveOutbox(cur);
         }
         // On conflict (409) or transient error, keep item in outbox until resolved/retried
@@ -163,7 +367,9 @@
 
   async function pullCloudTrips() {
     if (!isLoggedIn() || !hasBackendOrigin()) return [];
-    const res = await apiFetch("/api/trips", { method: "GET" });
+    const reqOrigin = getEffectiveOriginKey(getBackendConfig());
+    const res = await apiFetch("/api/trips", { method: "GET", expectedOrigin: reqOrigin });
+    if (reqOrigin !== getEffectiveOriginKey(getBackendConfig())) return [];
     if (!res.ok || !res.data || !Array.isArray(res.data.trips)) return [];
     const payloads = res.data.trips.map((t) => t.payload).filter(Boolean);
     if (hooksRef.onCloudTripsPulled) hooksRef.onCloudTripsPulled(payloads);
@@ -175,17 +381,26 @@
 
   function connectTripWs(tripId) {
     wsDesiredTripId = tripId || null;
-    if (!tripId || !isLoggedIn() || !hasBackendOrigin()) {
+    const cfg = getBackendConfig();
+    if (!tripId || !isLoggedIn() || !cfg.enabled) {
       disconnectWs(false);
       return;
     }
-    if (ws && wsTripId === tripId && ws.readyState <= 1) return;
+    const targetOrigin = getEffectiveOriginKey(cfg);
+    if (ws && wsTripId === tripId && wsOrigin === targetOrigin && ws.readyState <= 1) return;
     disconnectWs(false);
-    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const url = `${proto}//${window.location.host}/ws/trips/${encodeURIComponent(tripId)}?token=${encodeURIComponent(getToken())}`;
+    let wsBase = "";
+    if (cfg.activeOrigin) {
+      wsBase = cfg.activeOrigin.replace(/^https:/i, "wss:").replace(/^http:/i, "ws:");
+    } else {
+      const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+      wsBase = `${proto}//${window.location.host}`;
+    }
+    const url = `${wsBase}/ws/trips/${encodeURIComponent(tripId)}?token=${encodeURIComponent(getToken())}`;
     try {
       ws = new WebSocket(url);
       wsTripId = tripId;
+      wsOrigin = targetOrigin;
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data);
@@ -228,6 +443,7 @@
     }
     ws = null;
     wsTripId = null;
+    wsOrigin = "";
     onlineUsers = [];
   }
 
@@ -247,17 +463,24 @@
   }
 
   function updateStatusBadge() {
-    const el = document.getElementById("sync-status-badge");
-    if (!el) return;
+    if (typeof document === "undefined") return;
+    const cfg = getBackendConfig();
     const u = getUser();
     const pending = loadOutbox().length;
-    if (!u) {
-      el.textContent = "本地游客模式";
-      return;
+    let label = "本地游客";
+    if (!cfg.enabled) {
+      label = pending ? `离线单机 · 待传${pending}` : "离线单机";
+    } else if (!u) {
+      label = cfg.customUrl ? "已连后端 · 未登录" : "本地游客模式";
+    } else {
+      const onlineTxt = onlineUsers.length > 1 ? ` · ${onlineUsers.length}人协同中` : "";
+      const queueTxt = pending ? ` · 待传${pending}` : "";
+      label = `${u.display_name || u.username}${onlineTxt}${queueTxt}`;
     }
-    const onlineTxt = onlineUsers.length > 1 ? ` · ${onlineUsers.length}人协同中` : "";
-    const queueTxt = pending ? ` · 待传${pending}` : "";
-    el.textContent = `${u.display_name || u.username}${onlineTxt}${queueTxt}`;
+    ["sync-status-badge", "mobile-sync-badge", "sidebar-sync-badge"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = label;
+    });
   }
 
   function ensureModal(id, titleText) {
@@ -319,13 +542,116 @@
     };
   }
 
+  function renderConnectionCardHtml() {
+    const cfg = getBackendConfig();
+    const statusText = !cfg.enabled
+      ? cfg.mode === "offline"
+        ? "当前为「纯离线单机」模式：所有行程、机位与导出均保存在本机；已登录账号的修改会在重新连上同后端后自动续传。"
+        : "当前尚未连接后端服务：正在纯离线单机运行，随时可填入电脑/云端地址开启同步。"
+      : cfg.activeOrigin
+      ? `当前已连接自定义后端：${cfg.activeOrigin}`
+      : `当前已连接同源后端：${typeof window !== "undefined" ? window.location.origin : ""}`;
+    const httpWarn =
+      cfg.enabled && /^http:\/\//i.test(cfg.activeOrigin || "")
+        ? `<p class="hint-text">提示：当前为局域网明文 HTTP 连接，请仅在受信任 Wi-Fi 下使用。</p>`
+        : "";
+
+    return (
+      `<div class="collab-conn-card">` +
+      `<div class="collab-conn-head">` +
+      `<span class="collab-conn-title">连接模式（离线优先 · 可随时切换）</span>` +
+      `<div class="collab-mode-pills">` +
+      `<button type="button" class="btn btn-sm ${!cfg.enabled ? "btn-primary" : "btn-ghost"}" id="btn-mode-offline">纯离线单机</button>` +
+      `<button type="button" class="btn btn-sm ${cfg.enabled ? "btn-primary" : "btn-ghost"}" id="btn-mode-online">连接后端</button>` +
+      `</div></div>` +
+      `<p class="hint-text collab-conn-status" id="conn-status-text">${escapeHtml(statusText)}</p>` +
+      httpWarn +
+      `<div class="collab-conn-row">` +
+      `<input id="backend-url-input" placeholder="${cfg.sameOriginHttp ? "留空则用当前网址，或填 http://192.168.x.x:8765 / https://..." : "填电脑局域网或云端地址，如 https://... 或 http://192.168.1.10:8765"}" />` +
+      `<button type="button" class="btn btn-ghost btn-sm" id="btn-conn-test">测速连接</button>` +
+      `<button type="button" class="btn btn-primary btn-sm" id="btn-conn-save">应用</button>` +
+      `</div>` +
+      `<p class="hint-text" id="conn-test-msg"></p>` +
+      `</div>`
+    );
+  }
+
+  function wireConnectionCard(slot, trip) {
+    const offBtn = slot.querySelector("#btn-mode-offline");
+    const onBtn = slot.querySelector("#btn-mode-online");
+    const urlInput = slot.querySelector("#backend-url-input");
+    const testBtn = slot.querySelector("#btn-conn-test");
+    const saveBtn = slot.querySelector("#btn-conn-save");
+    const msg = slot.querySelector("#conn-test-msg");
+    if (urlInput) {
+      urlInput.value = getBackendConfig().customUrl || "";
+    }
+
+    if (offBtn) {
+      offBtn.onclick = () => {
+        setBackendConfig({ mode: "offline" });
+        hooksRef.toast && hooksRef.toast("已切换为纯离线单机模式");
+        openCollabModal(trip);
+      };
+    }
+    if (onBtn) {
+      onBtn.onclick = () => {
+        const raw = urlInput ? urlInput.value.trim() : "";
+        setBackendConfig({ mode: raw ? "custom" : "auto", url: raw });
+        if (hasBackendOrigin()) {
+          hooksRef.toast && hooksRef.toast("已切换为连接后端模式");
+        }
+        openCollabModal(trip);
+      };
+    }
+    if (testBtn) {
+      testBtn.onclick = async () => {
+        const raw = urlInput ? urlInput.value.trim() : "";
+        msg.textContent = "正在检测 /api/health …";
+        const r = await testBackendConnection(raw);
+        msg.textContent = r.ok ? `✓ ${r.detail} (${r.origin})` : `✕ ${r.detail}`;
+      };
+    }
+    if (saveBtn) {
+      saveBtn.onclick = async () => {
+        const raw = urlInput ? urlInput.value.trim() : "";
+        if (raw && !normalizeBackendUrl(raw)) {
+          msg.textContent = "✕ 地址格式无效，例如 http://192.168.1.10:8765";
+          return;
+        }
+        setBackendConfig({ mode: raw ? "custom" : "auto", url: raw });
+        if (hasBackendOrigin() && isLoggedIn() && navigator.onLine) {
+          await flushOutbox().catch(() => {});
+          await pullCloudTrips().catch(() => {});
+        }
+        hooksRef.toast && hooksRef.toast(raw ? "已应用后端地址" : "已恢复默认后端连接");
+        openCollabModal(trip);
+      };
+    }
+  }
+
   async function openCollabModal(trip) {
-    const mask = ensureModal("collab-sync-mask", "多端云同步与多人协同");
+    const mask = ensureModal("collab-sync-mask", "多端云同步与离线切换");
     const slot = mask.querySelector(".modal-body-slot");
     const user = getUser();
+    const connHtml = renderConnectionCardHtml();
+    const cfg = getBackendConfig();
+
+    if (!cfg.enabled) {
+      slot.innerHTML =
+        connHtml +
+        `<div class="collab-offline-note">` +
+        `<p class="modal-desc">当前正在使用<strong>本地离线存储</strong>。行程编辑、SunCalc 摄影机位、器材清单、单文件离线路书导出均可 0 网络直接使用。</p>` +
+        `<p class="hint-text">若需多台手机/电脑实时同步：在电脑运行 <code>scripts\\start-web.bat</code> 或部署 Docker 后，点击上方「连接后端」并填入地址即可；离线期间修改会在重新连上后自动续传。</p>` +
+        `</div>`;
+      mask.classList.remove("hidden");
+      wireConnectionCard(slot, trip);
+      return;
+    }
 
     if (!isLoggedIn()) {
       slot.innerHTML =
+        connHtml +
         `<p class="modal-desc">登录账号后可跨端云端同步、多人实时协作、查看操作历史并回滚。（不登录仍可纯本地离线使用）</p>` +
         `<div class="collab-auth-grid">` +
         `<input id="auth-user" placeholder="用户名或邮箱" />` +
@@ -337,21 +663,28 @@
         `<button type="button" class="btn btn-primary" id="btn-do-login">登录</button>` +
         `</div><p class="hint-text" id="auth-msg"></p>`;
       mask.classList.remove("hidden");
+      wireConnectionCard(slot, trip);
 
       const handleAuth = async (isReg) => {
         const username = slot.querySelector("#auth-user").value.trim();
         const password = slot.querySelector("#auth-pwd").value;
         const display_name = slot.querySelector("#auth-nick").value.trim();
         const msg = slot.querySelector("#auth-msg");
+        const requestOrigin = getEffectiveOriginKey(getBackendConfig());
         const res = await apiFetch(isReg ? "/api/auth/register" : "/api/auth/login", {
           method: "POST",
+          expectedOrigin: requestOrigin,
           body: JSON.stringify(isReg ? { username, password, display_name } : { username, password }),
         });
+        if (requestOrigin !== getEffectiveOriginKey(getBackendConfig())) {
+          msg.textContent = "后端地址已切换，请重新登录当前服务器";
+          return;
+        }
         if (!res.ok) {
           msg.textContent = (res.data && res.data.detail) || "请求失败";
           return;
         }
-        setSession(res.data.access_token, res.data.user);
+        setSession(res.data.access_token, res.data.user, requestOrigin);
         updateStatusBadge();
         await pullCloudTrips();
         if (trip) {
@@ -366,12 +699,14 @@
     }
 
     slot.innerHTML =
+      connHtml +
       `<div class="collab-user-bar">当前账号：<strong>${user ? (user.display_name || user.username) : ""}</strong> · ` +
       `<button type="button" class="btn btn-ghost btn-sm" id="btn-sync-now">立即双向同步</button> ` +
       `<button type="button" class="btn btn-ghost btn-sm" id="btn-do-logout">退出登录</button></div>` +
       `<div class="collab-join-bar"><input id="inv-accept-tok" placeholder="粘贴好友邀请码加入行程…" /><button type="button" class="btn btn-primary btn-sm" id="btn-inv-accept">加入</button></div>` +
       `<div id="collab-trip-sec" class="collab-trip-sec">加载行程协同信息…</div>`;
     mask.classList.remove("hidden");
+    wireConnectionCard(slot, trip);
 
     slot.querySelector("#btn-do-logout").onclick = () => {
       setSession("", null);
@@ -491,6 +826,11 @@
     isLoggedIn,
     getUser,
     getToken,
+    hasBackendOrigin,
+    getBackendConfig,
+    setBackendConfig,
+    resolveApiUrl,
+    testBackendConnection,
     apiFetch,
     queueTripSync,
     flushOutbox,

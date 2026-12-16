@@ -1,11 +1,15 @@
 /* 旅途 Fluid Travel · 轻量离线壳（缓存静态资源，不缓存地图瓦片） */
 /* 改 UI/逻辑后务必 bump CACHE，否则会一直吃到旧页面 */
 const CACHE_PREFIX = "fluid-travel-";
-const CACHE = "fluid-travel-v25-soft-glass";
+const CACHE = "fluid-travel-v27-mobile-pwa";
 const ASSETS = [
   "./",
   "./index.html",
+  "./manifest.webmanifest",
   "./css/styles.css",
+  "./assets/icons/icon-192.png",
+  "./assets/icons/icon-512.png",
+  "./assets/icons/apple-touch-icon.png",
   "./js/amap-config.js",
   "./js/city-catalog.js",
   "./js/app.js",
@@ -22,7 +26,6 @@ const ASSETS = [
   "./js/astro.js",
   "./js/gear.js",
   "./js/photo-extra.js",
-  "./README.md",
 ];
 
 self.addEventListener("install", (event) => {

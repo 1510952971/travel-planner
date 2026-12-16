@@ -130,3 +130,103 @@ def test_all_frontend_js_modules_node_check():
     for p in js_files:
         res = subprocess.run(["node", "--check", str(p)], capture_output=True, text=True)
         assert res.returncode == 0, f"Syntax failure in {p}: {res.stderr}"
+
+
+def test_pwa_manifest_icons_and_mobile_bundle():
+    import json
+
+    with TestClient(app) as client:
+        mf_res = client.get("/manifest.webmanifest")
+        assert mf_res.status_code == 200
+        mf = mf_res.json()
+        assert mf["display"] == "standalone"
+        assert len(mf["icons"]) >= 3
+        for icon in mf["icons"]:
+            route = "/" + icon["src"].lstrip("./")
+            r = client.get(route)
+            assert r.status_code == 200 and len(r.content) > 100
+
+    # prepare_mobile_web.py must exclude backend/data/secrets
+    prep = subprocess.run(
+        ["python", str(ROOT / "scripts" / "prepare_mobile_web.py")],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "Prepared clean mobile/web bundle" in prep.stdout
+    www = ROOT / "www"
+    assert (www / "index.html").is_file()
+    assert (www / "manifest.webmanifest").is_file()
+    assert not (www / "backend").exists()
+    assert not (www / "data").exists()
+    assert not (www / ".jwt_secret").exists()
+
+    # Node unit test: sync-client offline-first & Capacitor backend toggle
+    node_script = """
+    const store = {};
+    globalThis.localStorage = {
+      getItem: (k) => (k in store ? store[k] : null),
+      setItem: (k, v) => { store[k] = String(v); },
+      removeItem: (k) => { delete store[k]; },
+    };
+    globalThis.navigator = { onLine: true };
+    globalThis.window = {
+      location: { protocol: 'https:', origin: 'https://localhost', host: 'localhost' },
+      Capacitor: { isNativePlatform: () => true, platform: 'android' },
+      addEventListener: () => {},
+    };
+    require('./js/modules/sync-client.js');
+    const sc = globalThis.window.TravelSyncClient;
+    const defOff = sc.hasBackendOrigin();
+    sc.setBackendConfig({ mode: 'custom', url: '192.168.1.50:8765/' });
+    const customOn = sc.hasBackendOrigin();
+    const resolved = sc.resolveApiUrl('/api/trips');
+    // Simulate logged-in session on server A, toggle offline, queue an edit, switch back -> still logged in and outbox retained; switch to server B -> session cleared
+    store['travel_auth_token_v1'] = 'tok-server-a';
+    store['travel_auth_user_v1'] = JSON.stringify({ username: 'u1' });
+    store['travel_session_origin_v1'] = 'http://192.168.1.50:8765';
+    sc.setBackendConfig({ mode: 'offline' });
+    const forcedOff = sc.hasBackendOrigin();
+    sc.queueTripSync({ id: 't1', title: 'offline-edit', version: 1, days: [] });
+    const outboxEntry = JSON.parse(store['travel_sync_outbox_v1'] || '[]')[0] || {};
+    const queuedOfflineCount = JSON.parse(store['travel_sync_outbox_v1'] || '[]').length;
+    const queuedOfflineOriginOk = outboxEntry.origin === 'http://192.168.1.50:8765';
+    sc.setBackendConfig({ mode: 'custom', url: 'http://192.168.1.50:8765' });
+    const stillLoggedSame = sc.isLoggedIn();
+    sc.setBackendConfig({ mode: 'custom', url: 'https://other.example.com' });
+    const clearedOnSwitch = !sc.isLoggedIn();
+    sc.setBackendConfig({ mode: 'offline' });
+    sc.apiFetch('/api/trips').then((r) => {
+      console.log(JSON.stringify({
+        defOff,
+        customOn,
+        resolved,
+        forcedOff,
+        queuedOfflineCount,
+        queuedOfflineOriginOk,
+        stillLoggedSame,
+        clearedOnSwitch,
+        offlineFlag: !!r.offline,
+      }));
+    });
+    """
+    res = subprocess.run(
+        ["node", "-"],
+        input=node_script,
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    )
+    data = json.loads(res.stdout.strip())
+    assert data["defOff"] is False
+    assert data["customOn"] is True
+    assert data["resolved"] == "http://192.168.1.50:8765/api/trips"
+    assert data["forcedOff"] is False
+    assert data["queuedOfflineCount"] == 1
+    assert data["queuedOfflineOriginOk"] is True
+    assert data["stillLoggedSame"] is True
+    assert data["clearedOnSwitch"] is True
+    assert data["offlineFlag"] is True

@@ -40,3 +40,12 @@ data/
 *.sqlite*
 .jwt_secret
 *.spec
+
+# Generated mobile web bundle & Android Gradle build outputs
+www/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json

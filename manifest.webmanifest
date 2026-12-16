@@ -1,0 +1,35 @@
+{
+  "id": "./",
+  "name": "旅途 · Fluid Travel",
+  "short_name": "旅途",
+  "description": "多端协同旅行规划、AI 路书与 SunCalc 摄影机位平台（支持离线单机与后端云同步）",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
+  "background_color": "#EEF4FF",
+  "theme_color": "#2563EB",
+  "lang": "zh-CN",
+  "categories": ["travel", "navigation", "productivity"],
+  "icons": [
+    {
+      "src": "./assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

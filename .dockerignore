@@ -12,3 +12,9 @@ scripts/
 *.bat
 .env
 .env.*
+www/
+node_modules/
+android/
+dist/
+build/
+.github/

@@ -15,11 +15,24 @@
 - **直接运行桌面程序**：双击 [dist/FluidTravel/FluidTravel.exe](dist/FluidTravel/FluidTravel.exe) 或根目录 **`start.bat`**（自动优先拉起桌面程序，无黑框命令行，关闭窗口即自动退出内置服务；数据存放在 `%LOCALAPPDATA%\FluidTravel\data`，如需便携放同目录建 `.portable` 空文件即可）。
 - **重新打包 EXE**：运行 **`scripts\build-pc.bat`**（或 `python scripts/build_pc.py`）。
 
-### 2. 网页 / 同 Wi-Fi 手机访问模式
+### 2. 网页端 / PWA 手机桌面安装版（iOS & Android 通用）
 
-双击 **`scripts\start-web.bat`**（或 `start.bat --web`），会自动启动 FastAPI 服务并显示**本机地址**与**局域网手机访问地址**。
+- 双击 **`scripts\start-web.bat`**（或 `start.bat --web`），会自动启动 FastAPI 服务并显示**本机地址**与**局域网手机访问地址**。
+- 已完整配置 `manifest.webmanifest`、自适应图标与 `sw.js` 离线缓存：手机 Chrome/Safari 打开即可点击顶栏 **「安装」** 或 **「添加到主屏幕」**，全屏独立运行、断网可看。
+- 支持**离线优先 + 一键切换连接后端**：点击 **「☁️ 离线/同步」** 可随时在「纯离线单机」与「连接后端服务（自定义 IP/域名）」之间切换并测速。
 
-### 3. Docker 一键部署（其它平台随后扩展）
+### 3. 手机端 Android APK（Capacitor 原生壳 + 云端自动打包）
+
+- 项目已集成 `capacitor.config.json` 与 `android/` 原生工程（配置有局域网 HTTP 白名单与定位权限）。
+- **免本机装 Android Studio 自动出 APK**：
+  - 由于 GitHub 默认 OAuth Token 未带 `workflow` 权限，工作流模板已放在 **[docs/ci/android-apk.yml](docs/ci/android-apk.yml)**。
+  - **激活方式（二选一）**：
+    1. 在本机执行 `gh auth refresh -h github.com -s workflow` 授权后，将 `docs/ci/android-apk.yml` 移回 `.github/workflows/android-apk.yml` 并 `git push`；
+    2. 或直接在 GitHub 仓库网页端点击 **Add file → Create new file**，路径填 `.github/workflows/android-apk.yml` 并粘贴模板内容提交。
+  - 启用后，在仓库 **Actions → `Build Android APK` → Run workflow** 点击运行，即可在 Artifacts 直接下载 **`FluidTravel-android-debug.apk`**（如配置了 `ANDROID_KEYSTORE_BASE64` 等 Secrets 还会生成正式签名版 `FluidTravel-android-release.apk`）。
+- 若本机已安装 JDK 21 与 Android SDK，也可执行 `scripts\sync-mobile.bat` 同步静态包后进入 `android/` 编译。
+
+### 4. Docker 部署（服务器长期运行）
 
 双击 **`scripts\start-docker.bat`** 或执行：
 

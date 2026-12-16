@@ -31,6 +31,8 @@ def main() -> int:
         "--add-data",
         f"{ROOT / 'sw.js'};.",
         "--add-data",
+        f"{ROOT / 'manifest.webmanifest'};.",
+        "--add-data",
         f"{ROOT / 'README.md'};.",
         "--add-data",
         f"{ROOT / 'css'};css",

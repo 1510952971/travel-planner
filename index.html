@@ -2,8 +2,17 @@
 <html lang="zh-CN" data-theme="light">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#2563EB" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0B1325" media="(prefers-color-scheme: dark)" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="旅途" />
   <title>旅途 · Fluid Travel</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./assets/icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/apple-touch-icon.png" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
   <link rel="stylesheet" href="css/styles.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -27,6 +36,7 @@
       <div class="sidebar-body">
         <button type="button" class="btn btn-primary btn-block" id="btn-new-trip">灵感生成</button>
         <button type="button" class="btn btn-ghost btn-block" id="btn-blank-trip">空白画布</button>
+        <button type="button" class="btn btn-ghost btn-block sidebar-sync-btn" id="btn-collab-sync-sidebar" title="切换离线单机 / 连接后端同步">☁️ <span id="sidebar-sync-badge">离线/同步</span></button>
 
         <!-- 中间可滚动区：避免被底部导出栏遮挡（flex-1 + overflow-y） -->
         <div class="sidebar-scroll">
@@ -52,6 +62,15 @@
     </button>
 
     <main class="main">
+      <!-- 手机端 (<768px) 顶部快捷导航条 -->
+      <header class="mobile-top-bar" id="mobile-top-bar">
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-mob-drawer" aria-label="展开行程列表">☰ 行程</button>
+        <div class="mob-top-title" id="mob-top-title">旅途 · Fluid Travel</div>
+        <div class="mob-top-actions">
+          <button type="button" class="btn btn-primary btn-sm hidden" id="btn-pwa-install" title="安装到手机桌面">安装</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-mob-sync" title="切换离线 / 后端同步">☁️ <span id="mobile-sync-badge">同步</span></button>
+        </div>
+      </header>
       <!-- 界面1：灵感流 -->
       <section class="empty-state" id="empty-state">
         <div class="inspire-stage">
@@ -757,11 +776,11 @@
 
   <!-- 手机端 (<768px) 纯底部 Tab 分页栏 -->
   <nav class="mobile-bottom-tabs" id="mobile-bottom-tabs" aria-label="手机端底部导航">
-    <button type="button" class="m-tab active" data-mob-tab="days"><span>🗓️</span><em>日程</em></button>
+    <button type="button" class="m-tab" data-mob-tab="days"><span>🗓️</span><em>日程</em></button>
     <button type="button" class="m-tab" data-mob-tab="map"><span>🗺️</span><em>地图</em></button>
     <button type="button" class="m-tab" data-mob-tab="intel"><span>📚</span><em>攻略库</em></button>
     <button type="button" class="m-tab" data-mob-tab="budget"><span>💰</span><em>预算</em></button>
-    <button type="button" class="m-tab" data-mob-tab="overview"><span>✨</span><em>概览</em></button>
+    <button type="button" class="m-tab active" data-mob-tab="overview"><span>✨</span><em>概览</em></button>
   </nav>
   <div id="lottie-overlay" class="lottie-overlay hidden"></div>
   <div id="lottie-orb-slot" class="lottie-orb-slot" aria-hidden="true"></div>
@@ -787,6 +806,7 @@
   <script src="js/app.js"></script>
   <script>
     (function () {
+      document.body.classList.add("mob-view-days");
       var nav = document.getElementById("mobile-bottom-tabs");
       if (!nav) return;
       nav.addEventListener("click", function (ev) {
@@ -810,6 +830,9 @@
         if (mode === "days") document.body.classList.add("mob-view-days");
         var targetTab = document.querySelector('#tabs .tab[data-tab="' + mode + '"]');
         if (targetTab) targetTab.click();
+        if (window.innerWidth <= 768) {
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }
       });
     })();
   </script>

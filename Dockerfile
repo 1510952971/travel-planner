@@ -13,7 +13,7 @@ COPY backend ./backend
 COPY css ./css
 COPY js ./js
 COPY assets ./assets
-COPY index.html sw.js README.md ./
+COPY index.html sw.js manifest.webmanifest README.md ./
 
 RUN mkdir -p /app/data
 

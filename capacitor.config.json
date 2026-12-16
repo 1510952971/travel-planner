@@ -1,0 +1,14 @@
+{
+  "appId": "com.fluidtravel.app",
+  "appName": "旅途 Fluid Travel",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#EEF4FF"
+  }
+}

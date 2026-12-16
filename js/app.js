@@ -1966,9 +1966,20 @@
   }
 
   function showView() {
-    const has = !!activeTrip();
+    const cur = activeTrip();
+    const has = !!cur;
     $("empty-state").classList.toggle("hidden", has);
     $("trip-view").classList.toggle("hidden", !has);
+    document.body.classList.toggle("has-active-trip", has);
+    const shell = document.getElementById("app-shell");
+    if (shell) {
+      shell.classList.toggle("has-active-trip", has);
+      if (window.innerWidth <= 768) shell.classList.remove("mob-sidebar-open");
+    }
+    const mobTitle = $("mob-top-title");
+    if (mobTitle) {
+      mobTitle.textContent = (cur && cur.title) || "旅途 · Fluid Travel";
+    }
   }
 
   function switchTab(name) {
@@ -1978,6 +1989,14 @@
     document.querySelectorAll(".panel").forEach((p) => {
       p.classList.toggle("active", p.id === "panel-" + name);
     });
+    const mobNav = document.getElementById("mobile-bottom-tabs");
+    if (mobNav) {
+      const targetMob =
+        name === "days" && document.body.classList.contains("mob-view-map") ? "map" : name;
+      mobNav.querySelectorAll(".m-tab").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.mobTab === targetMob);
+      });
+    }
     if (name === "days") {
       // 工作台布局切换后需 invalidate Leaflet 尺寸
       fillMapPickDaySelect(activeTrip());
@@ -6250,6 +6269,55 @@
     bindOptionalBtn("btn-collab-sync", () => {
       if (window.TravelSyncClient) TravelSyncClient.openCollabModal(activeTrip());
     });
+    bindOptionalBtn("btn-collab-sync-sidebar", () => {
+      if (window.TravelSyncClient) TravelSyncClient.openCollabModal(activeTrip());
+    });
+    bindOptionalBtn("btn-mob-sync", () => {
+      if (window.TravelSyncClient) TravelSyncClient.openCollabModal(activeTrip());
+    });
+    bindOptionalBtn("btn-mob-drawer", () => {
+      const shell = document.getElementById("app-shell");
+      if (shell) shell.classList.toggle("mob-sidebar-open");
+    });
+
+    // PWA 安装快捷引导（Android/桌面 Chrome 自动捕获；iOS Safari 给轻量提示）
+    let deferredPwaPrompt = null;
+    const pwaBtn = $("btn-pwa-install");
+    const isStandalone =
+      (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+      window.navigator.standalone === true;
+    const isNativeApp = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+    const isIosSafari =
+      !isStandalone &&
+      !isNativeApp &&
+      /iPhone|iPad|iPod/i.test(navigator.userAgent || "") &&
+      !/CriOS|FxiOS/i.test(navigator.userAgent || "");
+
+    if (pwaBtn && isIosSafari) {
+      pwaBtn.classList.remove("hidden");
+    }
+    window.addEventListener("beforeinstallprompt", (ev) => {
+      ev.preventDefault();
+      deferredPwaPrompt = ev;
+      if (pwaBtn && !isStandalone && !isNativeApp) pwaBtn.classList.remove("hidden");
+    });
+    window.addEventListener("appinstalled", () => {
+      deferredPwaPrompt = null;
+      if (pwaBtn) pwaBtn.classList.add("hidden");
+      toast("已安装到主屏幕，可离线打开");
+    });
+    bindOptionalBtn("btn-pwa-install", async () => {
+      if (deferredPwaPrompt) {
+        deferredPwaPrompt.prompt();
+        try {
+          await deferredPwaPrompt.userChoice;
+        } catch (_) {}
+        deferredPwaPrompt = null;
+        if (pwaBtn) pwaBtn.classList.add("hidden");
+      } else if (isIosSafari) {
+        toast("点 Safari 底部分享按钮「↑」→「添加到主屏幕」即可全屏使用");
+      }
+    });
     bindOptionalBtn("btn-city-intel", () => {
       if (!window.TravelIntelUI) return;
       TravelIntelUI.openIntelPanel(activeTrip(), {
@@ -6332,7 +6400,13 @@
     }
     window.addEventListener("online", syncOnlinePill);
     window.addEventListener("offline", syncOnlinePill);
-    if ("serviceWorker" in navigator) {
+    const isCapShell = !!(
+      (window.Capacitor &&
+        ((typeof window.Capacitor.isNativePlatform === "function" && window.Capacitor.isNativePlatform()) ||
+          (window.Capacitor.platform && window.Capacitor.platform !== "web"))) ||
+      /^capacitor:|^file:/i.test(window.location.protocol || "")
+    );
+    if ("serviceWorker" in navigator && !isCapShell && /^https?:$/i.test(window.location.protocol || "")) {
       navigator.serviceWorker
         .register("./sw.js")
         .then((reg) => {
@@ -6349,6 +6423,8 @@
         sessionStorage.setItem("fluid_sw_reloaded", "1");
         location.reload();
       });
+    } else if (isCapShell && pill) {
+      pill.dataset.sw = "1";
     }
     syncOnlinePill();
 

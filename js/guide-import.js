@@ -1071,23 +1071,38 @@
     const cfg = getAiConfig();
     if (!cfg.apiKey) throw new Error("未配置 AI Key");
 
-    // 优先尝试后端统一 AI 网关（解决跨域 & 支持 Claude/Gemini/OpenAI/DeepSeek 等）
-    if (cfg.useBackend && typeof window !== "undefined" && window.location && /^https?:/.test(window.location.origin)) {
+    // 优先尝试后端统一 AI 网关（仅允许同源后端或本机回环后端代理转发 API Key，不向任意自定义第三方服务器自动转发用户 AI Key）
+    const sync = global.TravelSyncClient;
+    const canUseBackend =
+      cfg.useBackend &&
+      sync &&
+      typeof sync.hasBackendOrigin === "function" &&
+      sync.hasBackendOrigin();
+    if (canUseBackend) {
       try {
-        const gwRes = await fetch("/api/ai/chat-proxy", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            provider: cfg.provider,
-            base_url: cfg.baseUrl,
-            model: (opts && opts.model) || cfg.model,
-            api_key: cfg.apiKey,
-            messages,
-          }),
-        });
-        if (gwRes.ok) {
-          const gwData = await gwRes.json();
-          if (gwData && gwData.content) return gwData.content;
+        const bCfg = sync.getBackendConfig ? sync.getBackendConfig() : null;
+        const isTrustedGateway =
+          bCfg &&
+          ((bCfg.sameOriginHttp && !bCfg.customUrl) ||
+            /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(bCfg.activeOrigin || ""));
+        if (isTrustedGateway) {
+          const gwUrl = sync.resolveApiUrl ? sync.resolveApiUrl("/api/ai/chat-proxy") : "/api/ai/chat-proxy";
+          const gwRes = await fetch(gwUrl, {
+            method: "POST",
+            redirect: "error",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              provider: cfg.provider,
+              base_url: cfg.baseUrl,
+              model: (opts && opts.model) || cfg.model,
+              api_key: cfg.apiKey,
+              messages,
+            }),
+          });
+          if (gwRes.ok) {
+            const gwData = await gwRes.json();
+            if (gwData && gwData.content) return gwData.content;
+          }
         }
       } catch (_) {}
     }
