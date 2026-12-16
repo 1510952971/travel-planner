@@ -2,84 +2,58 @@
 
 > **项目代号 / 仓库名：`travel-planner`**  
 > **本机路径：`C:\project\travel-planner`**  
-> 纯前端旅行规划器。请勿与同目录下其它项目混用仓库或推送脚本。
+> 多端协同旅行规划、AI 路书与摄影机位平台。请勿与同目录下其它项目混用仓库或推送脚本。
 
-多城环线 · 日程画布 · 地图选点 · 预算/行李/光影等。行程数据默认存在浏览器 `localStorage`（**不会**随 Git 同步）。
-
----
-
-## 项目边界（避免弄混）
-
-| 项目 | 路径 / 仓库 | 说明 |
-|------|-------------|------|
-| **本项目** | `C:\project\travel-planner` → GitHub **`travel-planner`** | 仅此 |
-| 其它 | `C:\project\` 下任意其它文件夹 | **无关**，勿共用 git remote |
-
-上传、克隆、改代码时请先确认：
-
-1. 终端当前目录是 `travel-planner`  
-2. 存在 `index.html`、`start.bat`、`js/app.js`  
-3. `git remote -v` 指向 `.../travel-planner.git`  
-
-更完整的说明见：**[docs/项目身份与GitHub换机说明.md](docs/项目身份与GitHub换机说明.md)**
+多城环线 · 双栏分屏 / 手机底栏 · 免 Key 开源地图 + 可选高德增强 · 多人实时协同 · 主流大模型路书 · SunCalc 摄影机位。
 
 ---
 
-## 从 GitHub 换电脑使用
+## 快速启动
+
+### 1. Docker 一键部署（推荐多端协同）
 
 ```bash
-git clone https://github.com/1510952971/travel-planner.git
-cd travel-planner
+docker compose up -d --build
 ```
 
-1. 双击 **`start.bat`**（Windows）  
-2. 浏览器打开 **http://127.0.0.1:8765**（以脚本为准）  
-3. 异常时 **Ctrl + F5** 强刷  
+访问 **http://127.0.0.1:8765**（数据持久化在 `travel_data` 卷 `/app/data`；如需 PostgreSQL 可附加 `--profile postgres` 并配置 `DATABASE_URL`）。
 
-旧电脑行程请在应用内 **导出 JSON**，新电脑 **导入**（Git 不包含浏览器本地数据）。
+### 2. 本地直接运行（Python 3.12+ / FastAPI）
 
----
+```bash
+pip install -r requirements.txt
+uvicorn backend.main:app --host 0.0.0.0 --port 8765
+```
 
-## 本机上传到 GitHub
-
-1. 进入 **`C:\project\travel-planner`**（不要在别的项目目录操作）  
-2. 双击 **`push-to-github.bat`**  
-3. 浏览器完成 GitHub 登录  
-4. 成功后访问：`https://github.com/1510952971/travel-planner`  
-
-脚本固定仓库名为 **`travel-planner`**，避免误建/误推其它项目。
+- **纯静态游客模式**：直接双击 **`start.bat`**（或静态托管）即可使用本地行程、在线开源地图与导出功能（断网查看可使用导出的**单文件离线 HTML 路书**；Service Worker 仅缓存本地应用壳，在线底图瓦片仍需联网）；
+- **云端多端协同**：启动 FastAPI 后在界面右上角点 **「☁️ 协同/同步」** 注册账号，支持离线编辑队列回传、WebSocket 实时协作与历史版本回滚。
 
 ---
 
-## 功能摘要
+## 核心能力与架构
 
 | 模块 | 说明 |
-|------|------|
-| 站序 | 省·市·县，可重复途经，线性/环线 |
-| 日程 | 画布拖拽、跨天、重抽模板 |
-| 地图 | OSM 折线、**选点钉坐标**、可拖微调 |
-| 预算 | 多币种、图表、AA 分账 |
-| 其它 | 天气行李、光影、装备、镜头、搭子、导出 MD/分享页/摄影志 |
-| 布局 | 大屏工作台，侧栏可收起 |
-
-摄影相关能力已并入普通模式（顶栏 Tab 常驻），无需单独开关。
+|---|---|
+| **天青柔光玻璃 UI** | 晴空流光 / 深海夜幕双主题，Bento 日历/SunCalc 表盘/滑块小组件，桌面左日程右地图分屏，手机端（`<768px`）纯底部 Tab 分页 |
+| **地图与坐标纠偏** | 默认 **Leaflet + OSM/Carto/GeoQ** 免 Key 可用，可选配置高德 Key 增强国内 POI；内置 `WGS-84 ↔ GCJ-02` 转换，拒绝伪坐标兜底；支持高德/百度/Google 一键导航深链与 **GPX/KML** 互导 |
+| **多端协同与版本** | FastAPI + SQLite (WAL) / PostgreSQL、JWT 鉴权、邀请码与 `owner`/`editor`/`viewer` 权限、WebSocket 实时状态、3 方冲突合并与 `trip_revisions` 回滚 |
+| **主流大模型与攻略库** | 后端统一网关支持 OpenAI/ChatGPT、Anthropic Claude、Google Gemini、DeepSeek、xAI Grok 与自定义中转；支持免 Key 复制 Prompt 给网页版 ChatGPT 回填；可复用城市攻略情报库（`verified`/`unverified`） |
+| **摄影点位（融入日程）** | 日程卡片一键切换为摄影点：地图绘制日出/日落/选定时刻太阳与拍摄朝向射线，卡片内展示太阳/月亮方位、月相、Open-Meteo 云量火烧云/星空评分、焦段/脚架/滤镜、旅伴投票评论 |
+| **多格式导出** | **单文件离线 HTML 路书**（手机断网可查并带导航深链与勾选持久化）、JSON 全量备份（含器材库）、Markdown、摄影志、ICS 系统日历、GPX、KML |
 
 ---
 
-## 文档索引
+## 测试与验证（需 Python 3.12+ 与 Node.js 18+）
 
-| 文件 | 内容 |
-|------|------|
-| [docs/项目身份与GitHub换机说明.md](docs/项目身份与GitHub换机说明.md) | **身份隔离、上传/克隆、自检** |
-| [docs/需求实现对照表.md](docs/需求实现对照表.md) | 功能边界 |
-| [docs/产品方案与路线图.md](docs/产品方案与路线图.md) | 产品说明 |
-| [docs/UI设计系统-Fluid-Minimalism.md](docs/UI设计系统-Fluid-Minimalism.md) | UI 规范 |
+```bash
+python -m pytest -q
+```
 
 ---
 
-## 技术栈
+## 项目边界与文档索引
 
-- 静态 HTML / CSS / JS（无构建步骤）  
-- 地图：Leaflet + OSM（免费瓦片）  
-- 天气/地理：Open-Meteo 等公开接口  
-- 可选离线壳：`sw.js`（更新后请强刷）
+- **[docs/项目身份与GitHub换机说明.md](docs/项目身份与GitHub换机说明.md)**：路径隔离与 GitHub 推送规范
+- **[SPEC.md](SPEC.md)**：系统架构、接口契约与红线约束
+- **[docs/UI设计系统-Fluid-Minimalism.md](docs/UI设计系统-Fluid-Minimalism.md)**：天青柔光玻璃视觉规范
+- **[docs/需求实现对照表.md](docs/需求实现对照表.md)**：功能落地状态核对

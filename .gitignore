@@ -27,3 +27,15 @@ node_modules/
 # Local data dumps
 *.local.json
 /tmp/
+
+# Python & test caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# Local runtime DB & ephemeral secrets
+data/
+*.db
+*.sqlite*
+.jwt_secret

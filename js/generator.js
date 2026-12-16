@@ -195,23 +195,46 @@
     return `${y}-${mo}-${day}`;
   }
 
-  /** 解析多城市：数组 / 「东京→京都」/ 「东京,大阪」 */
+  /** 解析多城市：数组 / 「东京→京都」/ 「从上海去金华和义乌」 */
   function parseDestinations(opts) {
     let list = [];
     if (Array.isArray(opts.destinations) && opts.destinations.length) {
       list = opts.destinations.slice();
     } else if (opts.destination) {
-      // 不用空白作分隔，避免「New York」被拆；箭头/逗号/到 等才拆
+      // 先剥时间词/语气词，再按箭头/逗号/去/和 切分
       list = String(opts.destination)
-        .split(/\s*[,，、\/|→～~]\s*|\s*->\s*|\s*到\s*|\s*至\s*/)
-        .map((s) => s.trim())
-        .filter(Boolean);
+        .replace(/第[一二三四五六七八九十百零〇两\d]+[天日站程]?/g, " ")
+        .replace(/(?:明天|后天|今天|首日|次日|两天|三天|\d+\s*天)/g, " ")
+        .replace(
+          /(?:从|出发|前往|飞往|动身|启程|途经|路过|经停|最后|然后|接着|再去|再|以及|特种兵|特游)/g,
+          " "
+        )
+        .split(
+          /\s*[,，、\/|→～~\-]+\s*|\s*->\s*|\s*到\s*|\s*至\s*|\s*去\s*|\s*和\s*|\s*与\s*|\s*及\s*|\s*还有\s*/
+        )
+        .map((s) =>
+          s
+            .replace(
+              /^(?:玩|游|看看|特种兵|特游|自由行|跟团|自驾|环线|深度游|周末游)+|(?:玩|游|看看|特种兵|特游|自由行|一趟|之旅)+$/g,
+              ""
+            )
+            .trim()
+        )
+        .filter(
+          (s) =>
+            s &&
+            s.length >= 2 &&
+            s.length <= 24 &&
+            !/[第\d天日]/.test(s)
+        );
     }
     // 归一为「省·市」；保留重复途经
     list = list
       .map((c) => {
         const n = (c || "").trim();
         if (!n) return "";
+        // 整段仍含连接词时，不当作单城
+        if (/去|到|和|与|从/.test(n) && n.length > 6) return "";
         return normalizeDest(n) || n;
       })
       .filter(Boolean);

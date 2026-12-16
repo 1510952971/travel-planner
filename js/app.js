@@ -88,6 +88,7 @@
       title: "未命名旅程",
       destination: "",
       destinations: [],
+      stayDays: [],
       routeMode: "linear",
       startDate: fmtDate(today),
       endDate: fmtDate(end),
@@ -217,24 +218,14 @@
       // 仅当数组更短时用字符串（避免旧去重数据盖住完整路径）
       if (again.length > list.length) list = again;
     }
-    // 升级为省·市标签（旧数据「金华」→「浙江·金华」）
-    list = list
-      .map((s) => {
-        const n = String(s).trim();
-        if (!n) return "";
-        if (window.TravelCityCatalog && TravelCityCatalog.normalizeLabel) {
-          return TravelCityCatalog.normalizeLabel(n) || n;
-        }
-        return n;
-      })
-      .filter(Boolean);
+    // 字面量保留：用户写「杭州」就存「杭州」，禁止 catalog 模糊改写成区县
+    list = list.map((s) => literalStationLabel(s) || String(s).trim()).filter(Boolean);
     t.destinations = list;
     t.destination = list.length ? list.join(" → ") : t.destination || "";
     if (t.routeMode !== "loop") t.routeMode = "linear";
     (t.days || []).forEach((d) => {
-      if (d.city && window.TravelCityCatalog && TravelCityCatalog.normalizeLabel) {
-        d.city = TravelCityCatalog.normalizeLabel(d.city) || d.city;
-      }
+      // 日程城市同样保持字面量，避免「杭州」→「富阳」
+      if (d.city) d.city = literalStationLabel(d.city) || d.city;
       if (!d.city && list.length === 1) d.city = list[0];
     });
     return t;
@@ -257,18 +248,187 @@
 
   function setDestinations(t, list) {
     if (!t) return;
-    // 允许同一城多次出现；统一存省·市
+    // 允许同一城多次出现；字面量入库（杭州≠富阳）
+    const prevDays = Array.isArray(t.stayDays) ? t.stayDays.slice() : [];
     t.destinations = (list || [])
-      .map((s) => {
-        const n = String(s).trim();
-        if (!n) return "";
-        if (window.TravelCityCatalog && TravelCityCatalog.normalizeLabel) {
-          return TravelCityCatalog.normalizeLabel(n) || n;
-        }
-        return n;
-      })
+      .map((s) => literalStationLabel(s) || String(s || "").trim())
       .filter(Boolean);
     t.destination = t.destinations.join(" → ");
+    // 同步停留天数数组长度（新站默认 1 天）
+    const n = t.destinations.length;
+    const next = [];
+    for (let i = 0; i < n; i++) {
+      let d = Number(prevDays[i]);
+      if (!Number.isFinite(d) || d < 0.5) d = 1;
+      d = Math.min(30, Math.round(d * 2) / 2);
+      next.push(d);
+    }
+    t.stayDays = next;
+  }
+
+  /** 规范化并返回各站停留天数（与 destinations 等长） */
+  function ensureStayDays(t) {
+    if (!t) return [];
+    const n = (t.destinations || []).length;
+    if (!Array.isArray(t.stayDays)) t.stayDays = [];
+    // 旧数据无 stayDays：按日期总长均分
+    if (!t.stayDays.length && n > 0) {
+      const total = dayCount(t.startDate, t.endDate) || n;
+      t.stayDays = allocateDisplayDays(total, n);
+    }
+    while (t.stayDays.length < n) t.stayDays.push(1);
+    if (t.stayDays.length > n) t.stayDays = t.stayDays.slice(0, n);
+    t.stayDays = t.stayDays.map((d) => {
+      let x = Number(d);
+      if (!Number.isFinite(x) || x < 0.5) x = 1;
+      x = Math.min(30, Math.round(x * 2) / 2);
+      return x;
+    });
+    return t.stayDays;
+  }
+
+  function sumStayDays(t) {
+    return ensureStayDays(t).reduce((a, b) => a + b, 0);
+  }
+
+  function formatStayDays(d) {
+    const x = Number(d);
+    if (!Number.isFinite(x)) return "1";
+    return Number.isInteger(x) ? String(x) : String(x);
+  }
+
+  /**
+   * 根据各站停留天数同步返回日期与 DAYS 统计
+   * 日历天数 = ceil(停留合计)，至少 1
+   */
+  function syncTripDatesFromStayDays(t) {
+    if (!t) return;
+    const sum = sumStayDays(t);
+    const calDays = Math.max(1, Math.ceil(sum - 1e-9));
+    if (t.startDate) {
+      const start = parseDate(t.startDate);
+      if (start) {
+        const end = new Date(start.getTime());
+        end.setDate(end.getDate() + calDays - 1);
+        t.endDate = fmtDate(end);
+      }
+    }
+    if ($("trip-end") && t.endDate) $("trip-end").value = t.endDate;
+    if ($("trip-start") && t.startDate) $("trip-start").value = t.startDate;
+    if ($("stat-days")) {
+      $("stat-days").textContent = Number.isInteger(sum)
+        ? String(calDays)
+        : String(sum) + "→" + calDays;
+    }
+  }
+
+  /**
+   * 修改第 index 站停留天数
+   * @param {number|string} nodeId 站序下标
+   * @param {number} newDays 新天数（0.5 步进）
+   */
+  function onDaysChange(nodeId, newDays) {
+    const t = activeTrip();
+    if (!t) return false;
+    const i = Number(nodeId);
+    const list = getDestinations(t);
+    if (!Number.isFinite(i) || i < 0 || i >= list.length) return false;
+    let d = Number(newDays);
+    if (!Number.isFinite(d)) return false;
+    d = Math.min(30, Math.max(0.5, Math.round(d * 2) / 2));
+    ensureStayDays(t);
+    if (t.stayDays[i] === d) return true;
+    t.stayDays[i] = d;
+    syncTripDatesFromStayDays(t);
+    touch(t);
+    // 只重绘卡片与列表，避免 renderOverview 递归二次 toast
+    renderDestChips(t);
+    renderTripList();
+    // 轻量刷新概览统计（不走完整 renderOverview，防止连环调用）
+    const days = dayCount(t.startDate, t.endDate);
+    if ($("stat-days")) $("stat-days").textContent = days ? String(days) : "—";
+    if ($("trip-end") && t.endDate) $("trip-end").value = t.endDate;
+    toast(
+      displayCityShort(list[i]) + " · 停留 " + formatStayDays(d) + " 天"
+    );
+    hapticLight();
+    return true;
+  }
+
+  function closeStayPopover() {
+    document.querySelectorAll(".stay-popover").forEach((el) => el.remove());
+    document.querySelectorAll(".route-station.is-editing-days").forEach((el) => {
+      el.classList.remove("is-editing-days");
+    });
+  }
+
+  /** 在卡片旁打开停留天数选择 Popover */
+  function openStayPopover(anchorEl, index, currentDays) {
+    closeStayPopover();
+    const card = anchorEl.closest(".route-station") || anchorEl;
+    card.classList.add("is-editing-days");
+    const pop = document.createElement("div");
+    pop.className = "stay-popover";
+    pop.setAttribute("role", "dialog");
+    pop.setAttribute("aria-label", "修改停留天数");
+
+    const title = document.createElement("div");
+    title.className = "stay-popover-title";
+    title.textContent = "停留天数";
+
+    const presets = [0.5, 1, 1.5, 2, 3, 4, 5, 7];
+    const grid = document.createElement("div");
+    grid.className = "stay-popover-grid";
+    presets.forEach((p) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className =
+        "stay-popover-opt" + (Number(currentDays) === p ? " is-active" : "");
+      b.textContent = formatStayDays(p) + "天";
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        onDaysChange(index, p);
+        closeStayPopover();
+      });
+      grid.appendChild(b);
+    });
+
+    const custom = document.createElement("div");
+    custom.className = "stay-popover-custom";
+    const inp = document.createElement("input");
+    inp.type = "number";
+    inp.min = "0.5";
+    inp.max = "30";
+    inp.step = "0.5";
+    inp.value = formatStayDays(currentDays);
+    inp.className = "stay-popover-input";
+    inp.addEventListener("click", (e) => e.stopPropagation());
+    inp.addEventListener("mousedown", (e) => e.stopPropagation());
+    const ok = document.createElement("button");
+    ok.type = "button";
+    ok.className = "stay-popover-ok";
+    ok.textContent = "确定";
+    ok.addEventListener("click", (e) => {
+      e.stopPropagation();
+      onDaysChange(index, Number(inp.value));
+      closeStayPopover();
+    });
+    custom.append(inp, ok);
+
+    pop.append(title, grid, custom);
+    card.appendChild(pop);
+
+    // 点击外部关闭
+    const onDoc = (ev) => {
+      if (pop.contains(ev.target) || card.contains(ev.target) && ev.target.closest(".stay-days"))
+        return;
+      if (ev.target.closest(".stay-popover")) return;
+      if (ev.target.closest(".route-station.is-editing-days") === card && ev.target.closest(".stay-days"))
+        return;
+      closeStayPopover();
+      document.removeEventListener("mousedown", onDoc, true);
+    };
+    setTimeout(() => document.addEventListener("mousedown", onDoc, true), 0);
   }
 
   function primaryCity(t) {
@@ -317,27 +477,41 @@
     const prev = getDestinations(t).slice();
     if (index < 0 || index >= prev.length) return false;
     const removed = prev[index];
+    ensureStayDays(t);
+    const days = t.stayDays.slice();
     prev.splice(index, 1);
+    days.splice(index, 1);
     setDestinations(t, prev);
+    t.stayDays = days;
+    ensureStayDays(t);
+    if (prev.length) syncTripDatesFromStayDays(t);
     if (weatherCityFilter === removed && !prev.includes(removed)) {
       weatherCityFilter = "all";
     }
     return true;
   }
 
-  /** 点选：始终追加一站（可重复点同一城） */
+  /** 点选：始终追加一站（可重复点同一城；字面量入库，不降级到区县） */
   function appendDestinationStop(t, name) {
-    if (!t || !name) return;
-    addDestination(t, name, { quiet: true });
-    const list = getDestinations(t);
-    const times = list.filter((c) => c === name).length;
+    const trip = t || ensureActiveTrip({ title: "智能路线" });
+    if (!trip || !name) return;
+    // data-city 可能是「浙江·杭州」——用户点的标签短名展示；入库保留字面
+    let labeled = literalStationLabel(name);
+    // 若是「浙江·杭州」完整标签，展示仍用短名逻辑；不强制改成区县
+    if (!labeled) return;
+    const list = getDestinations(trip).slice();
+    list.push(labeled);
+    setDestinations(trip, list);
+    const times = list.filter(
+      (c) => c === labeled || displayCityShort(c) === displayCityShort(labeled)
+    ).length;
     toast(
       times > 1
-        ? "已追加途经 " + name + "（第 " + times + " 次）"
-        : "已加入 " + name + " · 再点可重复途经"
+        ? "已追加途经 " + displayCityShort(labeled) + "（第 " + times + " 次）"
+        : "已加入 " + displayCityShort(labeled) + " · 再点可重复途经"
     );
-    touch(t);
-    renderDestChips(t);
+    touch(trip);
+    renderDestChips(trip);
     renderTripList();
     weatherCacheKey = "";
     loadWeather(false);
@@ -382,18 +556,420 @@
     return arr;
   }
 
-  /** 极简灵感区：静态 HTML，无需再渲染全国标签 */
-  function renderDestPickGrid(t) {
-    void t;
+  /** 灵感区当前锚定城市（字面量标签，如 杭州 / 浙江·金华·义乌 / 京都） */
+  let inspireBaseCity = "";
+  let citySearchTimer = null;
+  let citySearchActiveIdx = -1;
+
+  /** 目录检索：省/市/县区 + 别名（原生 JS，无外部 API） */
+  function searchCityCatalog(query, limit) {
+    const q = String(query || "").trim().toLowerCase();
+    const max = limit || 14;
+    if (!q) return [];
+    const cat = window.TravelCityCatalog;
+    const rows = [];
+    const push = (item) => {
+      if (rows.some((r) => r.label === item.label)) return;
+      rows.push(item);
+    };
+
+    if (cat && Array.isArray(cat.CITIES)) {
+      cat.CITIES.forEach((e) => {
+        const label = cat.labelOf ? cat.labelOf(e) : e.city;
+        const short = e.county || e.city || "";
+        const hay = [
+          label,
+          e.province,
+          e.city,
+          e.county || "",
+          short,
+          (e.aliases || []).join(" "),
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q) && !label.toLowerCase().includes(q)) return;
+        let score = 0;
+        if (short.toLowerCase() === q || label.toLowerCase() === q) score += 100;
+        else if (short.toLowerCase().startsWith(q)) score += 60;
+        else if (label.toLowerCase().includes(q)) score += 40;
+        else score += 10;
+        if (e.county) score += 2; // 县区略优先于模糊命中
+        push({
+          label,
+          short: short || label,
+          sub:
+            (e.province && e.province !== e.city
+              ? e.province + " · "
+              : "") +
+            (e.county ? e.city + " · " + e.county : e.city) +
+            (e.region && e.region !== "cn" ? " · " + e.region : ""),
+          score,
+          entry: e,
+        });
+      });
+    }
+
+    // 默认热门字面量兜底
+    DEFAULT_CITY_PICKS.forEach((lab) => {
+      const s = displayCityShort(lab);
+      if (
+        lab.toLowerCase().includes(q) ||
+        s.toLowerCase().includes(q)
+      ) {
+        push({
+          label: lab,
+          short: s,
+          sub: "热门",
+          score: 30,
+          entry: null,
+        });
+      }
+    });
+
+    rows.sort((a, b) => b.score - a.score || a.label.length - b.label.length);
+    return rows.slice(0, max);
+  }
+
+  function setInspireBaseCity(label, opts) {
+    const quiet = opts && opts.quiet;
+    inspireBaseCity = literalStationLabel(label) || String(label || "").trim();
+    const cur = $("inspire-city-current");
+    if (cur) cur.textContent = inspireBaseCity || "未选择";
+    const input = $("inspire-city-search");
+    if (input && inspireBaseCity) input.value = inspireBaseCity;
+    hideCityDropdown();
+    renderDestPickGrid(inspireBaseCity);
+    if (!quiet && inspireBaseCity) {
+      toast("已定位：" + displayCityShort(inspireBaseCity));
+      hapticLight();
+    }
+  }
+
+  function hideCityDropdown() {
+    const dd = $("inspire-city-dropdown");
+    if (dd) {
+      dd.classList.add("hidden");
+      dd.innerHTML = "";
+    }
+    citySearchActiveIdx = -1;
+  }
+
+  function showCityDropdown(items, query) {
+    const dd = $("inspire-city-dropdown");
+    if (!dd) return;
+    dd.innerHTML = "";
+    if (!items.length) {
+      const empty = document.createElement("div");
+      empty.className = "city-pick-empty";
+      empty.textContent = query
+        ? "目录无匹配 · 按 Enter 采用「" + query + "」为自定义城市"
+        : "输入关键字搜索城市";
+      dd.appendChild(empty);
+      dd.classList.remove("hidden");
+      return;
+    }
+    items.forEach((it, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "city-pick-option" + (idx === 0 ? " is-active" : "");
+      btn.setAttribute("role", "option");
+      btn.dataset.label = it.label;
+      btn.innerHTML =
+        '<span class="city-pick-option-main"></span><span class="city-pick-option-sub"></span>';
+      btn.querySelector(".city-pick-option-main").textContent = it.short || it.label;
+      btn.querySelector(".city-pick-option-sub").textContent = it.sub || it.label;
+      btn.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        setInspireBaseCity(it.label);
+      });
+      dd.appendChild(btn);
+    });
+    citySearchActiveIdx = 0;
+    dd.classList.remove("hidden");
+  }
+
+  function resolveInspireBaseCity(t) {
+    if (inspireBaseCity) return inspireBaseCity;
+    if (t) {
+      const ds = getDestinations(t);
+      if (ds && ds[0]) return ds[0];
+    }
+    return "上海";
+  }
+
+  /** 摄影师推荐：按锚定城市生成「主题路线」pills */
+  function buildPhotographerPills(baseLabel) {
+    const base = literalStationLabel(baseLabel) || "上海";
+    const short = displayCityShort(base);
+    const cat = window.TravelCityCatalog;
+    const resolved = cat && cat.resolvePlace ? cat.resolvePlace(base) : null;
+    const region = (resolved && resolved.region) || "cn";
+    const prov = (resolved && resolved.province) || "";
+    const city = (resolved && resolved.city) || short;
+
+    const pills = [];
+    const addRoute = (title, cities) => {
+      const route = cities.filter(Boolean).join(" → ");
+      if (!route) return;
+      pills.push({ kind: "route", title, route });
+    };
+
+    // 通用：围绕当前城的摄影线
+    addRoute(short + "光影", [base]);
+    addRoute(short + "日夜", [base, base]);
+
+    if (region === "jp" || /京都|大阪|东京|日本/.test(base + short)) {
+      addRoute("关西枫叶", ["京都", "大阪"]);
+      addRoute("东京街拍", ["东京"]);
+    } else if (region === "tw" || /台北|台湾/.test(base + short)) {
+      addRoute("台北城市", ["台北"]);
+    } else if (/新疆|乌鲁木齐/.test(base + short + prov)) {
+      addRoute("新疆夏牧场", ["乌鲁木齐"]);
+    } else if (/四川|成都|川西|都江堰|丽江|云南/.test(base + short + prov + city)) {
+      addRoute("川西光影", ["成都", "都江堰", "丽江"]);
+      addRoute("丽江慢门", ["丽江", "大理"]);
+    } else if (/杭州|浙江|西湖/.test(base + short + prov + city)) {
+      addRoute("江南烟雨", ["杭州", "苏州", "南京"]);
+      addRoute("金华义乌线", ["金华", "义乌", "东阳"]);
+    } else if (/上海|江苏|苏州|南京/.test(base + short + prov + city)) {
+      addRoute("长三角街拍", ["上海", "苏州", "杭州"]);
+      addRoute(short + "周边", [base, "苏州", "杭州"]);
+    } else if (/北京|西安|古都/.test(base + short + prov + city)) {
+      addRoute("古都人文", [base, "西安"].filter((v, i, a) => a.indexOf(v) === i));
+    } else {
+      addRoute(short + "深度", [base]);
+      addRoute("多城联拍", [base, "上海", "杭州"]);
+    }
+
+    // 去重 title
+    const seen = new Set();
+    return pills.filter((p) => {
+      if (seen.has(p.title)) return false;
+      seen.add(p.title);
+      return true;
+    }).slice(0, 5);
+  }
+
+  /** 周边快捷：同市县区 + 邻近地级市 + 热门关联 */
+  function buildNearbyPills(baseLabel) {
+    const base = literalStationLabel(baseLabel) || "上海";
+    const short = displayCityShort(base);
+    const cat = window.TravelCityCatalog;
+    const out = [];
+    const seen = new Set();
+    const pushCity = (label) => {
+      const lab = literalStationLabel(label) || label;
+      if (!lab) return;
+      const key = lab;
+      if (seen.has(key)) return;
+      // 不重复推当前锚定城（可点「当前城」单独加）
+      if (lab === base || displayCityShort(lab) === short) return;
+      seen.add(key);
+      out.push({
+        kind: "city",
+        title: displayCityShort(lab),
+        city: lab,
+      });
+    };
+
+    // 1) 当前城本身（显式加站）
+    out.push({ kind: "city", title: short + "·本站", city: base });
+    seen.add(base);
+
+    // 2) 同地级下辖县区
+    if (cat && cat.listCountiesOf) {
+      const counties = cat.listCountiesOf(base) || [];
+      counties.slice(0, 8).forEach((c) => {
+        pushCity(c.label || c.county);
+      });
+    }
+
+    // 3) 同省其它地级市（截取）
+    if (cat && cat.resolvePlace && Array.isArray(cat.CITIES)) {
+      const r = cat.resolvePlace(base);
+      if (r && r.province) {
+        cat.CITIES.filter(
+          (e) =>
+            !e.county &&
+            e.province === r.province &&
+            e.city !== r.city
+        )
+          .slice(0, 6)
+          .forEach((e) => pushCity(cat.labelOf ? cat.labelOf(e) : e.city));
+      }
+    }
+
+    // 4) 区域关联兜底
+    const assoc = {
+      杭州: ["苏州", "上海", "宁波", "绍兴", "嘉兴"],
+      上海: ["苏州", "杭州", "南京", "嘉兴"],
+      金华: ["义乌", "东阳", "杭州", "宁波"],
+      义乌: ["金华", "东阳", "杭州"],
+      苏州: ["上海", "杭州", "南京", "无锡"],
+      南京: ["苏州", "上海", "杭州"],
+      成都: ["都江堰", "重庆", "丽江"],
+      京都: ["大阪", "东京"],
+      大阪: ["京都", "东京"],
+      东京: ["京都", "大阪"],
+      台北: ["香港"],
+    };
+    (assoc[short] || assoc[displayCityShort(base)] || []).forEach(pushCity);
+
+    // 5) 仍不足时用默认热门
+    if (out.length < 4) {
+      ["杭州", "上海", "苏州", "南京", "金华", "义乌"].forEach(pushCity);
+    }
+
+    return out.slice(0, 12);
+  }
+
+  function mountInspirePills(container, items) {
+    if (!container) return;
+    container.innerHTML = "";
+    if (!items || !items.length) {
+      const empty = document.createElement("span");
+      empty.className = "inspire-pills-empty";
+      empty.textContent = "先搜索并选择城市";
+      container.appendChild(empty);
+      return;
+    }
+    items.forEach((it) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "inspire-pill";
+      if (it.kind === "route") {
+        btn.dataset.route = it.route;
+        btn.title = it.route;
+        btn.textContent = it.title;
+      } else {
+        btn.dataset.city = it.city;
+        btn.title = "加入 " + it.city;
+        btn.textContent = it.title;
+      }
+      container.appendChild(btn);
+    });
+  }
+
+  /**
+   * 动态渲染「摄影师推荐」+「周边快捷」
+   * @param {object|string|null} tOrCity 行程对象 或 城市标签字符串
+   */
+  function renderDestPickGrid(tOrCity) {
+    let base = "";
+    if (typeof tOrCity === "string") {
+      base = tOrCity;
+    } else {
+      base = resolveInspireBaseCity(tOrCity || activeTrip());
+    }
+    base = literalStationLabel(base) || base || "上海";
+
+    // 同步当前展示（不强制改搜索框，避免打断输入）
+    const cur = $("inspire-city-current");
+    if (cur) cur.textContent = base || "未选择";
+    if (!inspireBaseCity) inspireBaseCity = base;
+
+    const photo = buildPhotographerPills(base);
+    const nearby = buildNearbyPills(base);
+    mountInspirePills($("photographer-pills"), photo);
+    mountInspirePills($("nearby-pills"), nearby);
+  }
+
+  function bindCityPicker() {
+    const input = $("inspire-city-search");
+    const clearBtn = $("btn-inspire-city-clear");
+    if (!input) return;
+
+    input.addEventListener("input", () => {
+      clearTimeout(citySearchTimer);
+      citySearchTimer = setTimeout(() => {
+        const q = input.value.trim();
+        if (!q) {
+          hideCityDropdown();
+          return;
+        }
+        showCityDropdown(searchCityCatalog(q, 14), q);
+      }, 120);
+    });
+
+    input.addEventListener("keydown", (e) => {
+      const dd = $("inspire-city-dropdown");
+      const options = dd
+        ? Array.from(dd.querySelectorAll(".city-pick-option"))
+        : [];
+      if (e.key === "ArrowDown" && options.length) {
+        e.preventDefault();
+        citySearchActiveIdx = Math.min(
+          options.length - 1,
+          citySearchActiveIdx + 1
+        );
+        options.forEach((el, i) =>
+          el.classList.toggle("is-active", i === citySearchActiveIdx)
+        );
+        options[citySearchActiveIdx].scrollIntoView({ block: "nearest" });
+        return;
+      }
+      if (e.key === "ArrowUp" && options.length) {
+        e.preventDefault();
+        citySearchActiveIdx = Math.max(0, citySearchActiveIdx - 1);
+        options.forEach((el, i) =>
+          el.classList.toggle("is-active", i === citySearchActiveIdx)
+        );
+        options[citySearchActiveIdx].scrollIntoView({ block: "nearest" });
+        return;
+      }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (
+          options.length &&
+          citySearchActiveIdx >= 0 &&
+          options[citySearchActiveIdx]
+        ) {
+          setInspireBaseCity(options[citySearchActiveIdx].dataset.label);
+          return;
+        }
+        const q = input.value.trim();
+        if (q) {
+          // 自定义全球地名：字面量采用
+          setInspireBaseCity(q);
+        }
+        return;
+      }
+      if (e.key === "Escape") {
+        hideCityDropdown();
+      }
+    });
+
+    input.addEventListener("blur", () => {
+      setTimeout(hideCityDropdown, 150);
+    });
+
+    if (clearBtn) {
+      clearBtn.addEventListener("click", () => {
+        input.value = "";
+        inspireBaseCity = "";
+        if ($("inspire-city-current")) {
+          $("inspire-city-current").textContent = "未选择";
+        }
+        hideCityDropdown();
+        renderDestPickGrid(activeTrip());
+        input.focus();
+      });
+    }
   }
 
   function reorderDestinations(t, from, to) {
     if (!t || from === to || from == null || to == null) return false;
     const list = getDestinations(t).slice();
     if (from < 0 || to < 0 || from >= list.length || to >= list.length) return false;
+    ensureStayDays(t);
+    const days = t.stayDays.slice();
     const [item] = list.splice(from, 1);
+    const [dayItem] = days.splice(from, 1);
     list.splice(to, 0, item);
+    days.splice(to, 0, dayItem);
     setDestinations(t, list);
+    t.stayDays = days;
+    ensureStayDays(t);
     touch(t);
     renderDestChips(t);
     renderTripList();
@@ -405,13 +981,16 @@
     return true;
   }
 
-  /** 渲染结构化路线卡片链条 */
+  /** 渲染结构化路线卡片链条（可改停留天数） */
   function renderDestChips(t) {
     if (!t) return;
     normalizeTrip(t);
     const list = t.destinations || [];
+    const stayDays = ensureStayDays(t);
     updateDestPathPreview(t);
     renderDestPickGrid(t);
+    // 有站序时同步总天数/返回日
+    if (list.length) syncTripDatesFromStayDays(t);
 
     const chain = $("route-chain");
     if (chain) {
@@ -423,8 +1002,6 @@
           "解析后这里会出现站点卡片 · 也可点下方灵感快速加入";
         chain.appendChild(empty);
       } else {
-        const totalDays = dayCount(t.startDate, t.endDate) || list.length;
-        const dayAlloc = allocateDisplayDays(totalDays, list.length);
         list.forEach((city, i) => {
           if (i > 0) {
             const arr = document.createElement("span");
@@ -437,7 +1014,8 @@
           card.className = "route-station";
           card.draggable = true;
           card.dataset.index = String(i);
-          card.title = city + " · 拖拽可调整顺序";
+          card.dataset.nodeId = String(i);
+          card.title = city + " · 拖拽调序 · 点击天数可修改停留";
 
           const nameEl = document.createElement("div");
           nameEl.className = "route-station-name";
@@ -448,13 +1026,66 @@
           meta.className = "route-station-meta";
           const visitN = list.slice(0, i + 1).filter((c) => c === city).length;
           const visitTotal = list.filter((c) => c === city).length;
-          meta.textContent =
+          const stay = stayDays[i] != null ? stayDays[i] : 1;
+
+          const orderSpan = document.createElement("span");
+          orderSpan.className = "route-station-order";
+          orderSpan.textContent =
             "第 " +
             (i + 1) +
-            " 站 · 约 " +
-            dayAlloc[i] +
-            " 天" +
+            " 站" +
             (visitTotal > 1 ? " · 第" + visitN + "次" : "");
+
+          // 停留天数：[-] 可点数值 [+]
+          const stayRow = document.createElement("div");
+          stayRow.className = "stay-days";
+          stayRow.title = "修改停留天数";
+
+          const minus = document.createElement("button");
+          minus.type = "button";
+          minus.className = "stay-days-btn";
+          minus.setAttribute("aria-label", "减少半天");
+          minus.textContent = "−";
+          minus.draggable = false;
+
+          const daysBtn = document.createElement("button");
+          daysBtn.type = "button";
+          daysBtn.className = "stay-days-value";
+          daysBtn.setAttribute("aria-label", "选择停留天数");
+          daysBtn.innerHTML =
+            "约 <em>" + formatStayDays(stay) + "</em> 天 ▾";
+          daysBtn.draggable = false;
+
+          const plus = document.createElement("button");
+          plus.type = "button";
+          plus.className = "stay-days-btn";
+          plus.setAttribute("aria-label", "增加半天");
+          plus.textContent = "+";
+          plus.draggable = false;
+
+          const stopDrag = (e) => {
+            e.stopPropagation();
+          };
+          [minus, plus, daysBtn, stayRow].forEach((el) => {
+            el.addEventListener("mousedown", stopDrag);
+            el.addEventListener("dragstart", (e) => e.preventDefault());
+          });
+
+          minus.addEventListener("click", (e) => {
+            e.stopPropagation();
+            onDaysChange(i, stay - 0.5);
+          });
+          plus.addEventListener("click", (e) => {
+            e.stopPropagation();
+            onDaysChange(i, stay + 0.5);
+          });
+          daysBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            openStayPopover(daysBtn, i, stay);
+          });
+
+          stayRow.append(minus, daysBtn, plus);
+          meta.append(orderSpan, stayRow);
 
           const x = document.createElement("button");
           x.type = "button";
@@ -464,6 +1095,7 @@
           x.draggable = false;
           x.addEventListener("click", (e) => {
             e.stopPropagation();
+            closeStayPopover();
             removeDestinationAt(t, i);
             touch(t);
             renderDestChips(t);
@@ -477,6 +1109,11 @@
           card.append(nameEl, meta, x);
 
           card.addEventListener("dragstart", (e) => {
+            if (e.target.closest(".stay-days, .route-station-x, .stay-popover")) {
+              e.preventDefault();
+              return;
+            }
+            closeStayPopover();
             destDragFrom = i;
             card.classList.add("is-dragging");
             try {
@@ -527,43 +1164,319 @@
     });
   }
 
+  /**
+   * 无行程时自动建空白行程，保证智能路线 UI 可点可用
+   */
+  function ensureActiveTrip(opts) {
+    let t = activeTrip();
+    if (t) return t;
+    t = emptyTrip();
+    t.title = (opts && opts.title) || "智能路线";
+    state.trips.unshift(t);
+    state.activeId = t.id;
+    state.openDays = { 0: true };
+    save();
+    showView();
+    renderTripList();
+    // 同步日期等表单
+    if ($("trip-start")) $("trip-start").value = t.startDate || "";
+    if ($("trip-end")) $("trip-end").value = t.endDate || "";
+    if ($("trip-people")) $("trip-people").value = t.people || 1;
+    if ($("trip-style")) $("trip-style").value = t.style || "balanced";
+    return t;
+  }
+
+  /** 热门口语别名 → 多站展开（仅整句匹配时使用，不参与模糊地理） */
+  const ROUTE_ALIAS_MAP = {
+    川西: ["成都", "都江堰", "丽江"],
+    川西光影: ["成都", "都江堰", "丽江"],
+    新疆夏牧场: ["乌鲁木齐"],
+    京都枫叶: ["京都", "大阪"],
+    长三角: ["上海", "杭州", "苏州"],
+    江南: ["杭州", "苏州", "南京"],
+  };
+
+  /**
+   * 标准城市字面量词库（仅作长句兜底匹配，绝不做「市→区县」降级）
+   * 值 = 展示用短名本身，保持用户输入语义
+   */
+  const STANDARD_CITY_LITERALS = [
+    "乌鲁木齐",
+    "都江堰",
+    "呼和浩特",
+    "哈尔滨",
+    "石家庄",
+    "秦皇岛",
+    "张家界",
+    "景德镇",
+    "西双版纳",
+    "杭州",
+    "上海",
+    "北京",
+    "天津",
+    "重庆",
+    "金华",
+    "义乌",
+    "浦江",
+    "东阳",
+    "永康",
+    "兰溪",
+    "武义",
+    "磐安",
+    "宁波",
+    "温州",
+    "嘉兴",
+    "绍兴",
+    "湖州",
+    "台州",
+    "丽水",
+    "舟山",
+    "富阳",
+    "临安",
+    "桐庐",
+    "淳安",
+    "苏州",
+    "南京",
+    "无锡",
+    "常州",
+    "扬州",
+    "昆山",
+    "成都",
+    "西安",
+    "广州",
+    "深圳",
+    "厦门",
+    "福州",
+    "青岛",
+    "济南",
+    "武汉",
+    "长沙",
+    "三亚",
+    "海口",
+    "丽江",
+    "大理",
+    "昆明",
+    "桂林",
+    "阳朔",
+    "拉萨",
+    "新疆",
+    "台北",
+    "臺北",
+    "香港",
+    "澳门",
+    "澳門",
+    "东京",
+    "東京",
+    "京都",
+    "大阪",
+    "川西",
+  ];
+
+  /**
+   * parseInput — 字面量优先 + 精准提取（禁用市→区模糊映射）
+   *
+   * 步骤 A：清洗干扰词（时间 / 动作）
+   * 步骤 B：按标点与空格切分，直接得到城市字面量
+   * 兜底：仅当片段过长（>6）才在标准词库中扫字面量
+   *
+   * 测试：
+   *  「第一天杭州，第二天上海」→ ['杭州','上海']
+   *  「杭州富阳」→ ['杭州富阳'] 或词库拆出 ['富阳'] 视长度
+   *  「上海->金华->义乌」→ ['上海','金华','义乌']
+   */
+  function parseInput(text) {
+    const raw = String(text || "").trim();
+    if (!raw) return [];
+
+    // 整句灵感别名
+    const compact = raw.replace(/\s+/g, "");
+    for (const key of Object.keys(ROUTE_ALIAS_MAP)) {
+      if (
+        compact === key ||
+        compact === key + "之旅" ||
+        compact === key + "线" ||
+        compact === key + "行程"
+      ) {
+        return ROUTE_ALIAS_MAP[key].slice();
+      }
+    }
+
+    // —— 步骤 A：清洗干扰词 ——
+    // 时间序：第一天 / 第2日 / 次日 / 首日 …
+    let cleaned = raw
+      .replace(/[第次首]?[一二三四五六七八九十百零〇两\d]+[天日站]?/g, " ")
+      .replace(/明天|后天|今天|大后天|当天|当日|隔天|隔日/g, " ")
+      .replace(/\d+\s*[天日]/g, " ")
+      // 动作 / 介词 / 行程套话
+      .replace(
+        /去|到|从|往|玩|游|逛|出发|返回|回程|抵达|到达|前往|飞往|最后|接着|然后|再去|以及|还有|特种兵|特游|之旅|行程|路线|计划|自由行|跟团|自驾|环线/g,
+        " "
+      )
+      .replace(/[的了呢吧啊呀嘛哦]/g, " ");
+
+    // 统一箭头为专用分隔符（避免 '-' 先匹配导致留下 '>'）
+    cleaned = cleaned
+      .replace(/[→➜➔➞～~]/g, "→")
+      .replace(/\s*->\s*/g, "→")
+      .replace(/\s*→\s*/g, "→");
+
+    // —— 步骤 B：按标点 / 箭头 / 空白切分 ——
+    // 注意：不要用 catalog 把「杭州」改成「富阳」
+    let parts = cleaned
+      .split(/→|[,，.。;；、\/|+\s]+/g)
+      .map((s) =>
+        String(s || "")
+          .replace(/^[\d\s\-_.、，,;；:：>]+|[\d\s\-_.、，,;；:：>]+$/g, "")
+          .trim()
+      )
+      .filter(Boolean);
+
+    // 「和/与/及」连接的双城：金华和义乌
+    const expanded = [];
+    parts.forEach((p) => {
+      if (/[和与及]/.test(p) && p.length <= 12) {
+        const sub = p.split(/[和与及]/).map((x) => x.trim()).filter(Boolean);
+        if (sub.length >= 2 && sub.every((x) => x.length >= 2 && x.length <= 6)) {
+          sub.forEach((x) => expanded.push(x));
+          return;
+        }
+      }
+      expanded.push(p);
+    });
+    parts = expanded;
+
+    // 过滤明显非地名
+    parts = parts.filter((p) => {
+      if (p.length < 2) return false;
+      if (/[第天日]/.test(p) && /\d|[一二三四五六七八九十]/.test(p)) return false;
+      if (/^(想|要|准备|打算|左右|大概|约|一下|一趟)$/.test(p)) return false;
+      return true;
+    });
+
+    // —— 异常边界兜底：过长片段（>6）才用标准词库做「字面量」扫描 ——
+    const result = [];
+    parts.forEach((p) => {
+      if (p.length <= 6) {
+        // 短词：用户写什么就保留什么（杭州就是杭州）
+        result.push(p);
+        return;
+      }
+      // 长句：只抽取词库中出现的字面城市名，仍返回短名本身
+      const found = extractLiteralsFromChunk(p);
+      if (found.length) {
+        found.forEach((c) => result.push(c));
+      } else {
+        // 实在抽不出，截断过长噪声
+        if (p.length <= 10) result.push(p);
+      }
+    });
+
+    // 相邻重复合并；不做地理层级归一
+    const out = [];
+    result.forEach((c) => {
+      const name = String(c || "").trim();
+      if (!name) return;
+      if (!out.length || out[out.length - 1] !== name) out.push(name);
+    });
+    return out;
+  }
+
+  /**
+   * 仅在长片段内按标准词库字面匹配（长词优先、不重叠）
+   * 返回短名数组，例如「杭州」「富阳」——绝不会把杭州改成富阳
+   */
+  function extractLiteralsFromChunk(chunk) {
+    const s = String(chunk || "");
+    if (!s) return [];
+    const words = STANDARD_CITY_LITERALS.slice().sort(
+      (a, b) => b.length - a.length
+    );
+    const occupied = new Array(s.length).fill(false);
+    const hits = [];
+    words.forEach((w) => {
+      let from = 0;
+      while (from < s.length) {
+        const idx = s.indexOf(w, from);
+        if (idx < 0) break;
+        const end = idx + w.length;
+        let blocked = false;
+        for (let i = idx; i < end; i++) {
+          if (occupied[i]) {
+            blocked = true;
+            break;
+          }
+        }
+        if (!blocked) {
+          for (let i = idx; i < end; i++) occupied[i] = true;
+          // 字面量原样入列（臺北→台北 仅字形统一）
+          const lit = w === "臺北" ? "台北" : w === "東京" ? "东京" : w === "澳門" ? "澳门" : w;
+          hits.push({ start: idx, name: lit });
+        }
+        from = end;
+      }
+    });
+    hits.sort((a, b) => a.start - b.start);
+    return hits.map((h) => h.name);
+  }
+
+  /**
+   * extractCitiesFromText：对外兼容名
+   * 与 parseInput 相同 —— 字面量优先，禁止模糊地理降级
+   */
+  function extractCitiesFromText(text) {
+    return parseInput(text);
+  }
+
+  /**
+   * 展示/存盘可用的站名：解析阶段保持字面量；
+   * 仅当用户写的就是「浙江·杭州」这类完整标签时保留，绝不把「杭州」改成区县
+   */
+  function literalStationLabel(name) {
+    const s = String(name || "").trim();
+    if (!s) return "";
+    // 已是 省·市 结构则原样（用户显式写的）
+    if (s.includes("·")) return s;
+    // 禁止走 TravelCityCatalog.normalizeLabel（会把市映射到某区县）
+    return s;
+  }
+
   /** AI 语义解析：一句话 → 站序 / 偏好 / 天数 / 环线 */
   function runRouteAiParse() {
-    const t = activeTrip();
-    if (!t) {
-      toast("请先打开或创建行程");
-      return;
-    }
+    const t = ensureActiveTrip({ title: "智能路线" });
     const input = $("route-ai-input");
     const raw = (input && input.value.trim()) || "";
     if (!raw) {
-      toast("写一句旅行想法，例如：上海去金华义乌再去台北");
+      toast("写一句旅行想法，例如：从上海出发去金华和义乌，最后去台北");
+      // 聚焦输入，方便继续打字
+      if (input) input.focus();
       return;
     }
     const btn = $("btn-route-ai-parse");
     if (btn) btn.classList.add("is-parsing");
 
+    // 主路径：parseInput 字面量提取（杭州就是杭州，禁止映射到富阳）
+    let dests = parseInput(raw).map(literalStationLabel).filter(Boolean);
     const parsed = parseInspirePrompt(raw);
-    let dests = (parsed.destinations || []).slice();
-    if (window.TravelGenerator && TravelGenerator.parseDestinations) {
-      const extra = TravelGenerator.parseDestinations({
-        destination: raw,
-      }).filter(Boolean);
-      // 合并：解析出的路径优先更长的
-      if (extra.length > dests.length) dests = extra;
-      else if (extra.length && !dests.length) dests = extra;
+    // 仅当主解析为空时，才用 inspire 兜底；仍保持字面量
+    if (!dests.length && (parsed.destinations || []).length) {
+      dests = parsed.destinations.map(literalStationLabel).filter(Boolean);
     }
-    dests = dests
-      .map((d) => toProvinceCityLabel(d) || d)
-      .filter(Boolean);
+    // 解析成功后，用首站刷新「周边/摄影师」动态 pills
+    if (dests[0]) {
+      inspireBaseCity = dests[0];
+    }
 
     if (!dests.length) {
-      toast("没识别到城市，试试：从上海出发去金华和义乌");
+      toast("没识别到城市，试试：从上海出发去金华和义乌，最后去台北");
       if (btn) btn.classList.remove("is-parsing");
       return;
     }
 
     setDestinations(t, dests);
+    // 同步标题：多城用短名串联
+    if (!t.title || t.title === "未命名旅程" || t.title === "智能路线") {
+      t.title = dests.map(displayCityShort).slice(0, 4).join("→") + " 之旅";
+    }
     if (parsed.routeMode === "loop") t.routeMode = "loop";
     else if (dests.length >= 2 && dests[0] === dests[dests.length - 1]) {
       t.routeMode = "loop";
@@ -590,6 +1503,7 @@
     scheduleMapRefresh(true);
     if (btn) btn.classList.remove("is-parsing");
     hapticOk();
+    // 隐藏空态（renderDestChips 已处理）；闪一下按钮反馈
     toast(
       "已解析 " +
         dests.length +
@@ -744,6 +1658,9 @@
   function touch(t) {
     t.updatedAt = Date.now();
     save();
+    if (window.TravelSyncClient && TravelSyncClient.queueTripSync) {
+      TravelSyncClient.queueTripSync(t);
+    }
   }
 
   function pushUndo() {
@@ -780,6 +1697,249 @@
   function withUndo(fn) {
     pushUndo();
     return fn();
+  }
+
+  /** 攻略识别 → 新建行程并打开日程 */
+  let guideImportDraft = null;
+  let guideImportBusy = false;
+
+  function openGuideImportModal() {
+    const mask = $("guide-import-mask");
+    if (!mask) {
+      toast("攻略导入模块未就绪");
+      return;
+    }
+    guideImportDraft = null;
+    const prev = $("guide-preview");
+    if (prev) {
+      prev.innerHTML =
+        "<p class=\"hint-text\">识别后将在此预览日程，确认再导入。</p>";
+    }
+    const st = $("guide-status");
+    if (st) {
+      st.textContent = "";
+      st.classList.remove("is-error");
+    }
+    const ok = $("guide-import-ok");
+    if (ok) ok.disabled = true;
+    if (window.TravelGuideImport) {
+      const keyIn = $("guide-ai-key");
+      if (keyIn) keyIn.value = TravelGuideImport.getApiKey() || "";
+      const useAi = $("guide-use-ai");
+      if (useAi) {
+        useAi.checked = TravelGuideImport.hasAiConfigured
+          ? TravelGuideImport.hasAiConfigured()
+          : !!TravelGuideImport.getApiKey();
+      }
+    }
+    mask.classList.remove("hidden");
+  }
+
+  function closeGuideImportModal() {
+    if ($("guide-import-mask")) $("guide-import-mask").classList.add("hidden");
+  }
+
+  function setGuideStatus(msg, isError) {
+    const st = $("guide-status");
+    if (!st) return;
+    st.textContent = msg || "";
+    st.classList.toggle("is-error", !!isError);
+  }
+
+  function switchGuideTab(name) {
+    document.querySelectorAll(".guide-tab").forEach((tab) => {
+      tab.classList.toggle("active", tab.dataset.guideTab === name);
+    });
+    document.querySelectorAll("[data-guide-pane]").forEach((pane) => {
+      pane.classList.toggle("hidden", pane.dataset.guidePane !== name);
+    });
+  }
+
+  function activeGuideTab() {
+    const t = document.querySelector(".guide-tab.active");
+    return (t && t.dataset.guideTab) || "url";
+  }
+
+  async function runGuideRecognize() {
+    if (!window.TravelGuideImport) {
+      toast("攻略导入模块未加载");
+      return;
+    }
+    if (guideImportBusy) return;
+    const GI = TravelGuideImport;
+    const keyIn = $("guide-ai-key");
+    if (keyIn) GI.setApiKey(keyIn.value.trim());
+    const useAi = !!($("guide-use-ai") && $("guide-use-ai").checked && GI.getApiKey());
+
+    const tab = activeGuideTab();
+    let input = { type: "text", text: "", useAi, forceAi: useAi };
+    if (tab === "url") {
+      const url = ($("guide-url") && $("guide-url").value.trim()) || "";
+      if (!url) {
+        setGuideStatus("请粘贴攻略链接", true);
+        return;
+      }
+      input = { type: "url", url, useAi, forceAi: useAi };
+    } else if (tab === "text") {
+      const text = ($("guide-text") && $("guide-text").value) || "";
+      if (!text.trim()) {
+        setGuideStatus("请粘贴攻略正文", true);
+        return;
+      }
+      input = { type: "text", text, useAi, forceAi: useAi };
+    } else {
+      const file = $("guide-file") && $("guide-file").files && $("guide-file").files[0];
+      if (!file) {
+        setGuideStatus("请选择图片、PDF 或表格文件", true);
+        return;
+      }
+      input = { type: "file", file, useAi, forceAi: useAi };
+    }
+
+    guideImportBusy = true;
+    guideImportDraft = null;
+    if ($("guide-import-ok")) $("guide-import-ok").disabled = true;
+    if ($("guide-recognize")) $("guide-recognize").disabled = true;
+    setGuideStatus("识别中…");
+
+    try {
+      const parsed = await GI.recognize(input, (msg) => setGuideStatus(msg));
+      guideImportDraft = parsed;
+      const prev = $("guide-preview");
+      if (prev) prev.innerHTML = GI.previewHtml(parsed);
+      const nDays = (parsed.days || []).length;
+      const nActs = (parsed.days || []).reduce(
+        (s, d) => s + ((d.activities && d.activities.length) || 0),
+        0
+      );
+      setGuideStatus(
+        "识别完成 · " +
+          nDays +
+          " 天 · " +
+          nActs +
+          " 站" +
+          (parsed.source ? " · " + parsed.source : "") +
+          (parsed._aiError ? "（AI 降级：" + parsed._aiError + "）" : "")
+      );
+      if ($("guide-import-ok")) {
+        $("guide-import-ok").disabled = !nDays && !nActs;
+      }
+      hapticOk();
+    } catch (err) {
+      setGuideStatus(err.message || String(err), true);
+      toast(err.message || "识别失败");
+    } finally {
+      guideImportBusy = false;
+      if ($("guide-recognize")) $("guide-recognize").disabled = false;
+    }
+  }
+
+  function commitGuideImport() {
+    if (!window.TravelGuideImport || !guideImportDraft) {
+      toast("请先识别预览");
+      return;
+    }
+    const GI = TravelGuideImport;
+    withUndo(() => {
+      const draft = GI.toTripDraft(guideImportDraft, {
+        startDate: fmtDate(new Date()),
+      });
+      const t = emptyTrip();
+      Object.assign(t, draft);
+      t.id = uid();
+      t.updatedAt = Date.now();
+      normalizeTrip(t);
+      state.trips.unshift(t);
+      state.activeId = t.id;
+      state.openDays = {};
+      (t.days || []).forEach((_, i) => {
+        state.openDays[i] = true;
+      });
+      save();
+    });
+    closeGuideImportModal();
+    showView();
+    renderAll();
+    scheduleMapRefresh(true);
+    loadWeather(true);
+    switchTab("days");
+    toast("已导入攻略行程，可在日程画布继续改");
+    hapticOk();
+  }
+
+  function bindGuideImportUI() {
+    const openers = [
+      "btn-guide-import",
+      "btn-guide-import-inspire",
+      "btn-guide-import-top",
+    ];
+    openers.forEach((id) => {
+      const el = $(id);
+      if (el) el.addEventListener("click", openGuideImportModal);
+    });
+    if ($("guide-cancel")) {
+      $("guide-cancel").addEventListener("click", closeGuideImportModal);
+    }
+    if ($("guide-import-mask")) {
+      $("guide-import-mask").addEventListener("click", (e) => {
+        if (e.target === $("guide-import-mask")) closeGuideImportModal();
+      });
+    }
+    document.querySelectorAll(".guide-tab").forEach((tab) => {
+      tab.addEventListener("click", () => switchGuideTab(tab.dataset.guideTab));
+    });
+    if ($("guide-recognize")) {
+      $("guide-recognize").addEventListener("click", () => {
+        runGuideRecognize();
+      });
+    }
+    if ($("guide-import-ok")) {
+      $("guide-import-ok").addEventListener("click", commitGuideImport);
+    }
+    if ($("guide-file")) {
+      $("guide-file").addEventListener("change", () => {
+        const f = $("guide-file").files && $("guide-file").files[0];
+        if ($("guide-file-name")) {
+          $("guide-file-name").textContent = f ? f.name : "未选择文件";
+        }
+      });
+    }
+    const drop = $("guide-drop");
+    if (drop) {
+      ["dragenter", "dragover"].forEach((ev) => {
+        drop.addEventListener(ev, (e) => {
+          e.preventDefault();
+          drop.classList.add("is-dragover");
+        });
+      });
+      ["dragleave", "drop"].forEach((ev) => {
+        drop.addEventListener(ev, (e) => {
+          e.preventDefault();
+          drop.classList.remove("is-dragover");
+        });
+      });
+      drop.addEventListener("drop", (e) => {
+        const files = e.dataTransfer && e.dataTransfer.files;
+        if (files && files[0] && $("guide-file")) {
+          const dt = new DataTransfer();
+          dt.items.add(files[0]);
+          $("guide-file").files = dt.files;
+          if ($("guide-file-name")) $("guide-file-name").textContent = files[0].name;
+          switchGuideTab("file");
+        }
+      });
+      drop.addEventListener("click", (e) => {
+        if (e.target === $("guide-file")) return;
+        if ($("guide-file")) $("guide-file").click();
+      });
+    }
+    if ($("guide-ai-key")) {
+      $("guide-ai-key").addEventListener("change", () => {
+        if (window.TravelGuideImport) {
+          TravelGuideImport.setApiKey($("guide-ai-key").value.trim());
+        }
+      });
+    }
   }
 
   const $ = (id) => document.getElementById(id);
@@ -846,35 +2006,91 @@
     return Number.isFinite(n) ? n : undefined;
   }
 
-  function scheduleMapRefresh(force, focusDay, keepView) {
+  /**
+   * 当前「工作城市/日」：添加景点、搜索、局部刷新默认只盯这一天
+   * 优先：地图栏「选点目标日」→ 焦点日 → 第一个展开日 → 0
+   */
+  function getWorkingDayIndex(t) {
+    const trip = t || activeTrip();
+    if (!trip || !trip.days || !trip.days.length) return undefined;
+    const pick = Number($("map-pick-day") && $("map-pick-day").value);
+    if (Number.isFinite(pick) && pick >= 0 && pick < trip.days.length) return pick;
+    const focus = getMapFocusDay();
+    if (focus != null && focus >= 0 && focus < trip.days.length) return focus;
+    const open = Object.keys(state.openDays || {}).find(
+      (k) => state.openDays[k] && trip.days[Number(k)]
+    );
+    if (open != null) return Number(open);
+    return 0;
+  }
+
+  let mapStatsTimer = null;
+  /**
+   * @param {boolean} force
+   * @param {number|undefined} focusDay 只画某一天
+   * @param {boolean} keepView 保持视角
+   * @param {{ cityOnly?: boolean, allDays?: boolean }} [opts]
+   *   - 默认只加载当前工作日/当前城市，不画其它地区
+   *   - allDays:true 才画全程
+   */
+  function scheduleMapRefresh(force, focusDay, keepView, opts) {
+    opts = opts || {};
     clearTimeout(mapRefreshTimer);
     mapRefreshTimer = setTimeout(async () => {
       const t = activeTrip();
       if (t && window.TravelMap) {
         const showCaution = !!($("chk-caution") && $("chk-caution").checked);
-        const fd = focusDay != null ? focusDay : getMapFocusDay();
+        const wantAll =
+          opts.allDays === true ||
+          opts.cityOnly === false ||
+          (getMapFocusDay() == null &&
+            $("map-focus-day") &&
+            $("map-focus-day").value === "all" &&
+            opts.allowAll === true);
+
+        let fd = focusDay != null ? focusDay : getMapFocusDay();
+        // 默认：强制只画「当前工作日」，绝不加载其它无关日/城
+        if (!wantAll) {
+          if (fd == null) fd = getWorkingDayIndex(t);
+          if (fd == null && (t.days || []).length) fd = 0;
+        } else {
+          fd = getMapFocusDay(); // all → undefined
+        }
+
+        const dayCity =
+          fd != null && t.days && t.days[fd]
+            ? dayCityOf(t, t.days[fd]) || primaryCity(t) || ""
+            : primaryCity(t) || "";
+
         await TravelMap.renderTripMap(t, {
           force: !!force,
           showCaution,
-          focusDay: fd,
+          photoOnly: !!($("chk-photo-only") && $("chk-photo-only").checked),
+          focusDay: wantAll ? undefined : fd,
           keepView: !!keepView,
+          cityOnly: !wantAll,
+          lockCity: dayCity,
         });
-        updateRouteStats(t);
-        // 选点模式在重绘后保持
+        clearTimeout(mapStatsTimer);
+        mapStatsTimer = setTimeout(() => {
+          updateRouteStats(t);
+        }, 450);
         if ($("chk-map-pick") && $("chk-map-pick").checked) {
           syncMapPickMode(true);
         }
       }
-    }, force ? 60 : 280);
+    }, force ? 40 : 180);
   }
 
-  /** 填写地点后防抖刷新地图（保持视角，避免边打字边飞走） */
+  /** 填写地点后：只刷新该日城市地图（更快） */
   let mapEditDebounce = null;
-  function scheduleMapRefreshFromPlaceEdit() {
+  function scheduleMapRefreshFromPlaceEdit(dayIndex) {
     clearTimeout(mapEditDebounce);
     mapEditDebounce = setTimeout(() => {
-      scheduleMapRefresh(true, undefined, true);
-    }, 420);
+      const di =
+        dayIndex != null ? dayIndex : getWorkingDayIndex(activeTrip());
+      scheduleMapRefresh(true, di, true, { cityOnly: true });
+    }, 480);
   }
 
   /** 地图搜索最近一次选中结果 */
@@ -919,27 +2135,48 @@
     }, 200);
   }
 
+  function hasValidActCoords(act) {
+    if (!act || act.coordStatus === "unresolved") return false;
+    if (window.TravelGeo && TravelGeo.isValidLatLng) {
+      return TravelGeo.isValidLatLng(act.lat, act.lng);
+    }
+    if (act.lat == null || act.lng == null || act.lat === "" || act.lng === "") return false;
+    const la = Number(act.lat), ln = Number(act.lng);
+    return Number.isFinite(la) && Number.isFinite(ln) && la >= -90 && la <= 90 && ln >= -180 && ln <= 180;
+  }
+
+  function getNavLinksForActivity(act, day, t) {
+    const place = (act && act.place) || "";
+    const city = dayCityOf(t, day) || primaryCityOf(t) || "";
+    const q = [place, city].filter(Boolean).join(" ");
+    const hasCoords = hasValidActCoords(act);
+    if (window.TravelGeo && TravelGeo.buildNavLinks) {
+      return TravelGeo.buildNavLinks(
+        q || place || "目的地",
+        hasCoords ? Number(act.lat) : null,
+        hasCoords ? Number(act.lng) : null,
+        (act && act.coordSystem) || "wgs84"
+      );
+    }
+    const enc = encodeURIComponent(hasCoords ? `${act.lat},${act.lng}` : q || "目的地");
+    return {
+      amap: `https://uri.amap.com/search?keyword=${encodeURIComponent(q || place)}`,
+      baidu: `https://api.map.baidu.com/geocoder?address=${encodeURIComponent(q || place)}&output=html`,
+      google: `https://www.google.com/maps/search/?api=1&query=${enc}`,
+      hasCoords,
+    };
+  }
+
   function openNavForActivity(act, day, t) {
     const place = (act && act.place) || "";
     const city = dayCityOf(t, day) || primaryCityOf(t) || "";
-    let url = "";
-    if (act && act.lat != null && act.lng != null && act.lat !== "") {
-      const lat = Number(act.lat);
-      const lng = Number(act.lng);
-      // 通用查询，手机可唤起地图 App
-      url =
-        "https://www.google.com/maps/search/?api=1&query=" +
-        encodeURIComponent(lat + "," + lng);
-    } else {
-      const q = [place, city].filter(Boolean).join(" ");
-      if (!q) {
-        toast("没有地点可导航");
-        return;
-      }
-      url =
-        "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(q);
+    const links = getNavLinksForActivity(act, day, t);
+    if (!links.hasCoords && !place && !city) {
+      toast("没有地点可导航");
+      return;
     }
-    window.open(url, "_blank", "noopener,noreferrer");
+    const preferChina = /[\u4e00-\u9fa5]/.test(place + city) && !/东京|京都|大阪|首尔|曼谷|新加坡|巴黎|伦敦|纽约|罗马/.test(city);
+    window.open(preferChina ? links.amap : links.google, "_blank", "noopener,noreferrer");
   }
 
   function primaryCityOf(t) {
@@ -1065,80 +2302,28 @@
   // ---------- inspire / gacha ----------
   function parseInspirePrompt(text) {
     const t = (text || "").trim();
-    const dests = (window.TravelGenerator && TravelGenerator.listDestinations()) || [];
-    const catalog =
-      (window.TravelCityCatalog && TravelCityCatalog.CITIES) || [];
 
-    // 显式路径：上海→浙江·金华 / 日本·东京→日本·京都
-    let destinations = [];
-    if (window.TravelGenerator && TravelGenerator.parseDestinations) {
-      const parsed = TravelGenerator.parseDestinations({ destination: t });
-      destinations = parsed
-        .map((c) => toProvinceCityLabel(c) || c)
-        .filter((c) => {
-          if (!c) return false;
-          if (dests.includes(c)) return true;
-          // 省·市 最长约 10 字；过滤整句废话
-          return (
-            c.length >= 2 &&
-            c.length <= 18 &&
-            !/天|预算|环线|自驾|周末|想去/.test(c)
-          );
-        });
-    }
-    // 目录按「省·市」或短市名命中（长标签优先）
-    if (!destinations.length) {
-      const found = [];
-      dests
-        .slice()
-        .sort((a, b) => b.length - a.length)
-        .forEach((d) => {
-          const idx = t.indexOf(d);
-          if (idx >= 0) found.push({ d, idx });
-        });
-      catalog.forEach((e) => {
-        const lab =
-          window.TravelCityCatalog && TravelCityCatalog.labelOf
-            ? TravelCityCatalog.labelOf(e)
-            : e.city;
-        const short = e.city;
-        let idx = t.indexOf(lab);
-        if (idx < 0) idx = t.indexOf(short);
-        if (idx >= 0) found.push({ d: lab, idx });
-      });
-      found.sort((a, b) => a.idx - b.idx || b.d.length - a.d.length);
-      const seenAt = new Set();
-      destinations = found
-        .filter((x) => {
-          const key = x.idx + ":" + x.d;
-          if (seenAt.has(key)) return false;
-          seenAt.add(key);
-          return true;
-        })
-        .map((x) => x.d);
-      // 按出现位置去重保留顺序（允许重复途经若文本写两次）
-    }
+    // 统一走 parseInput 字面量解析（禁止市→区县模糊映射）
+    let destinations = parseInput(t).map(literalStationLabel).filter(Boolean);
+
     if (!destinations.length) {
       let fallback = "";
-      if (/海|沙滩|浪|厦门|三亚|青岛/.test(t)) fallback = "福建·厦门";
-      else if (/古都|寺庙|和服|京都/.test(t)) fallback = "日本·京都";
-      else if (/动漫|电器|涩谷|东京/.test(t)) fallback = "日本·东京";
-      else if (/火锅|熊猫|成都/.test(t)) fallback = "四川·成都";
-      else if (/西湖|杭州/.test(t)) fallback = "浙江·杭州";
-      else if (/义乌/.test(t)) fallback = "浙江·金华·义乌";
-      else if (/金华/.test(t)) fallback = "浙江·金华";
-      else if (/故宫|长城|北京/.test(t)) fallback = "北京";
-      else if (/外滩|上海/.test(t)) fallback = "上海";
-      else if (/港|维港/.test(t)) fallback = "香港";
-      else if (/发呆|慢|安静/.test(t)) fallback = "浙江·杭州";
+      if (/厦门|三亚|青岛|沙滩/.test(t)) fallback = "厦门";
+      else if (/京都|和服|古都/.test(t)) fallback = "京都";
+      else if (/东京|涩谷|动漫/.test(t)) fallback = "东京";
+      else if (/成都|火锅|熊猫|川西/.test(t)) fallback = "成都";
+      else if (/杭州|西湖/.test(t)) fallback = "杭州";
+      else if (/义乌/.test(t)) fallback = "义乌";
+      else if (/金华/.test(t)) fallback = "金华";
+      else if (/北京|故宫|长城/.test(t)) fallback = "北京";
+      else if (/上海|外滩/.test(t)) fallback = "上海";
+      else if (/台北|臺北/.test(t)) fallback = "台北";
+      else if (/香港|维港/.test(t)) fallback = "香港";
+      else if (/发呆|慢|安静/.test(t)) fallback = "杭州";
       else fallback = "上海";
       destinations = [fallback];
     }
-    // 再规范一遍省·市
-    destinations = destinations
-      .map((c) => toProvinceCityLabel(c) || c)
-      .filter(Boolean);
-    // 保留路径站序中的重复途经（不强制去重）
+    // 字面量保留，不走 toProvinceCityLabel
 
     let days = 3;
     const dm = t.match(/(\d+)\s*天/);
@@ -1681,6 +2866,10 @@
     $("trip-notes").value = t.notes || "";
     if ($("trip-mood")) $("trip-mood").value = t.mood || "✨";
 
+    // 有站序时以 stayDays 合计驱动返回日与 DAYS
+    if ((t.destinations || []).length) {
+      syncTripDatesFromStayDays(t);
+    }
     const days = dayCount(t.startDate, t.endDate);
     $("stat-days").textContent = days ? String(days) : "—";
     let acts = 0;
@@ -1986,6 +3175,27 @@
       tools.className = "day-tools";
       tools.addEventListener("click", (e) => e.stopPropagation());
 
+      const btnToggle = document.createElement("button");
+      btnToggle.type = "button";
+      btnToggle.className = "btn-icon day-toggle-btn";
+      btnToggle.setAttribute("aria-expanded", open ? "true" : "false");
+      btnToggle.setAttribute(
+        "aria-label",
+        open ? "折叠 D" + (di + 1) : "展开 D" + (di + 1)
+      );
+      btnToggle.title = open ? "折叠本日" : "展开本日";
+      // Chevron：统一用 ▾，展开时旋转朝上；字形居中与其它工具钮一致
+      btnToggle.innerHTML =
+        '<span class="day-chevron' +
+        (open ? " is-open" : "") +
+        '" aria-hidden="true">▾</span>';
+      btnToggle.addEventListener("click", (e) => {
+        e.stopPropagation();
+        state.openDays[di] = !state.openDays[di];
+        hapticLight();
+        renderDays(t);
+      });
+
       const btnUp = miniBtn("↑", "上移整日", () => moveDay(t, di, -1));
       const btnDown = miniBtn("↓", "下移整日", () => moveDay(t, di, 1));
       const btnCopy = miniBtn("⧉", "复制这一天", () => duplicateDay(t, di));
@@ -2006,11 +3216,19 @@
         renderOverview(t);
         scheduleMapRefresh(true);
       });
-      tools.append(btnUp, btnDown, btnCopy, btnOpt, delDay);
+      tools.append(btnToggle, btnUp, btnDown, btnCopy, btnOpt, delDay);
       head.append(badge, titleIn, sum, dateIn);
       if (dests.length > 1 || day.city) head.appendChild(citySel);
       head.appendChild(tools);
-      head.addEventListener("click", () => {
+      // 点击 Header（非工具/输入）折叠展开
+      head.addEventListener("click", (e) => {
+        if (
+          e.target.closest(
+            "input, select, textarea, button, .day-tools, a"
+          )
+        ) {
+          return;
+        }
         state.openDays[di] = !state.openDays[di];
         hapticLight();
         renderDays(t);
@@ -2128,12 +3346,31 @@
 
   function activityRow(t, day, act, ai, di, hasConflict) {
     const row = document.createElement("div");
+    row._actRef = act;
+    row.dataset.dayIndex = String(di);
+    row.dataset.actIndex = String(ai);
     row.className =
       "act-row" +
       (hasConflict ? " has-conflict" : "") +
-      (act._mapPinned ? " has-map-pin" : "");
+      (act.isPhotoSpot ? " is-photo-spot" : "") +
+      (act._mapPinned && hasValidActCoords(act) ? " has-map-pin" : "");
     row.draggable = true;
     row.dataset.index = String(ai);
+
+    row.addEventListener("mouseenter", () => {
+      if (window.TravelMap && TravelMap.highlightActivity) {
+        TravelMap.highlightActivity(di, ai, true);
+      }
+    });
+    row.addEventListener("mouseleave", () => {
+      if (window.TravelMap && TravelMap.highlightActivity) {
+        TravelMap.highlightActivity(di, ai, false);
+      }
+    });
+
+    // —— 主行：站点名称 | 时间 | 备注 | 操作 ——
+    const main = document.createElement("div");
+    main.className = "act-row-main";
 
     const handle = document.createElement("span");
     handle.className = "drag-handle";
@@ -2141,8 +3378,32 @@
     handle.textContent = "⋮⋮";
     handle.addEventListener("click", (e) => e.stopPropagation());
 
+    const placeField = document.createElement("label");
+    placeField.className = "act-field act-field-place";
+    placeField.innerHTML = '<span class="act-field-lab">站点</span>';
+    const place = document.createElement("input");
+    place.placeholder = "地点 / 景点名";
+    place.value = act.place || "";
+    place.addEventListener("input", () => {
+      act.place = place.value;
+      act._mapPinned = false;
+      delete act.lat;
+      delete act.lng;
+      delete act._geoCity;
+      touch(t);
+      // 只刷新当日城市，不全行程重编
+      scheduleMapRefreshFromPlaceEdit(di);
+    });
+    place.addEventListener("change", () => {
+      scheduleMapRefresh(true, di, true, { cityOnly: true });
+    });
+    placeField.appendChild(place);
+
+    const timeField = document.createElement("label");
+    timeField.className = "act-field act-field-time";
+    timeField.innerHTML = '<span class="act-field-lab">时间</span>';
     const time = document.createElement("input");
-    time.placeholder = "时间";
+    time.placeholder = "HH:MM";
     time.value = act.time || "";
     time.addEventListener("input", () => {
       act.time = time.value;
@@ -2160,105 +3421,50 @@
         renderDays(t);
       }
     });
-    const place = document.createElement("input");
-    place.placeholder = "地点（填写后地图自动更新）";
-    place.value = act.place || "";
-    place.addEventListener("input", () => {
-      act.place = place.value;
-      // 手改地名：清坐标以便重新地理编码，并实时刷新地图
-      act._mapPinned = false;
-      delete act.lat;
-      delete act.lng;
-      delete act._geoCity;
-      touch(t);
-      scheduleMapRefreshFromPlaceEdit();
-    });
-    place.addEventListener("change", () => {
-      scheduleMapRefresh(true, undefined, true);
-    });
+    timeField.appendChild(time);
+
+    const noteField = document.createElement("label");
+    noteField.className = "act-field act-field-note";
+    noteField.innerHTML = '<span class="act-field-lab">备注</span>';
     const note = document.createElement("input");
-    note.placeholder = "备注";
+    note.placeholder = "预约 / 避雷 / 提示";
     note.value = act.note || "";
     note.addEventListener("input", () => {
       act.note = note.value;
       touch(t);
     });
-    const del = document.createElement("button");
-    del.type = "button";
-    del.className = "btn-icon";
-    del.textContent = "×";
-    del.addEventListener("click", () => {
-      day.activities.splice(ai, 1);
+    noteField.appendChild(note);
+
+    const actions = document.createElement("div");
+    actions.className = "act-field-actions";
+    const spotBtn = document.createElement("button");
+    spotBtn.type = "button";
+    spotBtn.className = "btn-icon act-spot-btn" + (act.isPhotoSpot ? " is-active" : "");
+    spotBtn.title = "切换为摄影点位（展开机位朝向、焦段、SunCalc光影与投票）";
+    spotBtn.textContent = "📷";
+    spotBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      act.isPhotoSpot = !act.isPhotoSpot;
+      if (act.isPhotoSpot && window.TravelPhotoSpot && TravelPhotoSpot.ensurePhotoSpotDefaults) {
+        TravelPhotoSpot.ensurePhotoSpotDefaults(act);
+      }
       touch(t);
       renderDays(t);
-      renderOverview(t);
       scheduleMapRefresh(true);
     });
-
-    let pinBadge = null;
-    if (act._mapPinned && act.lat != null) {
-      pinBadge = document.createElement("span");
-      pinBadge.className = "act-pin-badge";
-      pinBadge.title =
-        Number(act.lat).toFixed(5) + ", " + Number(act.lng).toFixed(5);
-      pinBadge.textContent = "📌";
-    }
-
-    row.addEventListener("dragstart", (e) => {
-      e.dataTransfer.effectAllowed = "move";
-      e.dataTransfer.setData("text/plain", di + ":" + ai);
-      e.dataTransfer.setData(
-        "application/x-act",
-        JSON.stringify({ day: di, index: ai })
-      );
-      dragState = { fromDay: di, fromIndex: ai };
-      row.classList.add("dragging");
-      row.dataset.dragging = "1";
-      const list = row.parentElement;
-      if (list) list.classList.add("drag-active");
-      // 跨天时自动展开其它天，方便投放
-      const tNow = activeTrip();
-      if (tNow && tNow.days) {
-        tNow.days.forEach((_, idx) => {
-          state.openDays[idx] = true;
-        });
-        // 不整页重渲染以免中断拖拽；仅给折叠的 body 强制显示
-        document.querySelectorAll(".day-card").forEach((c) => c.classList.add("is-open"));
-        document.querySelectorAll(".day-body").forEach((b) => {
-          b.style.maxHeight = "2000px";
-          b.style.padding = "14px 16px 18px";
-        });
-      }
-      hapticLight();
-    });
-    row.addEventListener("dragend", () => {
-      row.classList.remove("dragging");
-      row.dataset.dragging = "0";
-      document.querySelectorAll(".act-row.drag-over").forEach((el) => {
-        el.classList.remove("drag-over");
-      });
-      document.querySelectorAll(".act-list.drag-active, .act-list.is-drop-target").forEach((el) => {
-        el.classList.remove("drag-active");
-        el.classList.remove("is-drop-target");
-      });
-      document.querySelectorAll(".day-card.is-drop-day").forEach((el) => {
-        el.classList.remove("is-drop-day");
-      });
-      // 若未成功 drop，用 DOM 同步一次
-      if (dragState) {
-        const tNow = activeTrip();
-        if (tNow) {
-          pushUndo();
-          syncAllDaysFromDom(tNow);
-          touch(tNow);
-          renderDays(tNow);
-          renderOverview(tNow);
-          scheduleMapRefresh(true);
+    const locateBtn = document.createElement("button");
+    locateBtn.type = "button";
+    locateBtn.className = "btn-icon act-loc-btn";
+    locateBtn.title = "在地图定位此站点";
+    locateBtn.textContent = "🎯";
+    locateBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (window.TravelMap && TravelMap.focusActivity) {
+        if (!TravelMap.focusActivity(di, ai)) {
+          toast("该站尚无真实坐标，可点地图选点或搜索补充");
         }
-        dragState = null;
       }
     });
-
     const navBtn = document.createElement("button");
     navBtn.type = "button";
     navBtn.className = "btn-icon act-nav-btn";
@@ -2268,24 +3474,48 @@
       e.stopPropagation();
       openNavForActivity(act, day, t);
     });
-
-    // 手柄按下时确保可拖
-    handle.addEventListener("mousedown", () => {
-      row.draggable = true;
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "btn-icon";
+    del.title = "删除此站";
+    del.textContent = "×";
+    del.addEventListener("click", () => {
+      day.activities.splice(ai, 1);
+      touch(t);
+      renderDays(t);
+      renderOverview(t);
+      scheduleMapRefresh(true);
     });
-    [time, place, note, navBtn, del].forEach((el) => {
-      el.addEventListener("mousedown", () => {
-        row.draggable = false;
-      });
-      el.addEventListener("mouseup", () => {
-        row.draggable = true;
-      });
-    });
+    const syncCoordBadges = () => {
+      actions.querySelectorAll(".act-pin-badge,.act-unresolved-badge").forEach((n) => n.remove());
+      const valid = hasValidActCoords(act);
+      row.classList.toggle("has-map-pin", !!(act._mapPinned && valid));
+      if (act._mapPinned && valid) {
+        const pinBadge = document.createElement("span");
+        pinBadge.className = "act-pin-badge";
+        pinBadge.title = Number(act.lat).toFixed(5) + ", " + Number(act.lng).toFixed(5);
+        pinBadge.textContent = "📌";
+        actions.insertBefore(pinBadge, spotBtn);
+      } else if ((act.place || act.coordStatus === "unresolved") && !valid) {
+        const unres = document.createElement("span");
+        unres.className = "act-unresolved-badge";
+        unres.title = "未匹配到真实坐标，可点地图选点或在地图搜索栏补充定位";
+        unres.textContent = "待定位";
+        actions.insertBefore(unres, spotBtn);
+      }
+    };
+    actions.append(spotBtn, locateBtn, navBtn, del);
+    syncCoordBadges();
 
-    if (pinBadge) row.append(handle, time, place, pinBadge, note, navBtn, del);
-    else row.append(handle, time, place, note, navBtn, del);
+    main.append(handle, placeField, timeField, noteField, actions);
 
-    // 时间拨轮 + 机位坐标：常驻
+    // —— 副行：时间拨轮 + 经纬度 ——
+    const extra = document.createElement("div");
+    extra.className = "act-row-extra";
+
+    const dialWrap = document.createElement("label");
+    dialWrap.className = "act-field act-field-dial";
+    dialWrap.innerHTML = '<span class="act-field-lab">时刻拨轮</span>';
     const dial = document.createElement("input");
     dial.type = "range";
     dial.className = "act-time-dial";
@@ -2318,10 +3548,12 @@
       touch(t);
       shutterClick();
     });
+    dialWrap.appendChild(dial);
 
     const gps = document.createElement("div");
     gps.className = "act-gps";
     gps.innerHTML =
+      '<span class="act-field-lab">坐标</span>' +
       '<input type="number" step="0.00001" placeholder="纬度 lat" class="g-lat" />' +
       '<input type="number" step="0.00001" placeholder="经度 lng" class="g-lng" />' +
       '<button type="button" class="btn btn-ghost btn-sm g-clear">清坐标</button>';
@@ -2329,26 +3561,149 @@
     const lngIn = gps.querySelector(".g-lng");
     latIn.value = act.lat != null && act.lat !== "" ? act.lat : "";
     lngIn.value = act.lng != null && act.lng !== "" ? act.lng : "";
-    latIn.addEventListener("change", () => {
-      act.lat = latIn.value === "" ? null : Number(latIn.value);
+
+    const navBar = document.createElement("div");
+    navBar.className = "act-nav-links";
+    const syncNavBar = () => {
+      const links = getNavLinksForActivity(act, day, t);
+      navBar.innerHTML =
+        `<span class="act-field-lab">导航</span>` +
+        `<a class="nav-deep-link" href="${escapeHtml(links.amap)}" target="_blank" rel="noopener noreferrer">高德</a>` +
+        `<a class="nav-deep-link" href="${escapeHtml(links.baidu)}" target="_blank" rel="noopener noreferrer">百度</a>` +
+        `<a class="nav-deep-link" href="${escapeHtml(links.google)}" target="_blank" rel="noopener noreferrer">Google</a>`;
+    };
+    syncNavBar();
+
+    const onManualCoordChange = () => {
+      const laStr = String(latIn.value || "").trim();
+      const lnStr = String(lngIn.value || "").trim();
+      if (!laStr || !lnStr) {
+        act.lat = laStr === "" ? null : Number(laStr);
+        act.lng = lnStr === "" ? null : Number(lnStr);
+        act._mapPinned = false;
+        act.coordStatus = "unresolved";
+        delete act.coordSystem;
+      } else {
+        const la = Number(laStr);
+        const ln = Number(lnStr);
+        const valid =
+          window.TravelGeo && TravelGeo.isValidLatLng
+            ? TravelGeo.isValidLatLng(la, ln)
+            : Number.isFinite(la) && Number.isFinite(ln) && la >= -90 && la <= 90 && ln >= -180 && ln <= 180;
+        if (valid) {
+          act.lat = la;
+          act.lng = ln;
+          act.coordSystem = "wgs84";
+          act.coordStatus = "manual";
+          act._mapPinned = true;
+        } else {
+          toast("经纬度超出合法范围");
+          return;
+        }
+      }
+      syncCoordBadges();
+      syncNavBar();
       touch(t);
       scheduleMapRefresh(true);
-    });
-    lngIn.addEventListener("change", () => {
-      act.lng = lngIn.value === "" ? null : Number(lngIn.value);
-      touch(t);
-      scheduleMapRefresh(true);
-    });
+    };
+
+    latIn.addEventListener("change", onManualCoordChange);
+    lngIn.addEventListener("change", onManualCoordChange);
     gps.querySelector(".g-clear").addEventListener("click", (e) => {
       e.stopPropagation();
       act.lat = null;
       act.lng = null;
+      act._mapPinned = false;
+      act.coordStatus = "unresolved";
+      delete act.coordSystem;
       latIn.value = "";
       lngIn.value = "";
+      syncCoordBadges();
+      syncNavBar();
       touch(t);
       scheduleMapRefresh(true);
     });
-    [dial, gps].forEach((el) => {
+    extra.append(dialWrap, gps, navBar);
+    row.append(main, extra);
+
+    if (act.isPhotoSpot && window.TravelPhotoSpot && TravelPhotoSpot.buildSpotPanel) {
+      const spotPanel = TravelPhotoSpot.buildSpotPanel(act, day, t, {
+        getActorName: () => {
+          const u = window.TravelSyncClient && TravelSyncClient.getUser ? TravelSyncClient.getUser() : null;
+          return (u && (u.display_name || u.username)) || "我";
+        },
+        onChange: (opts) => {
+          touch(t);
+          if (opts && opts.refreshMap) scheduleMapRefresh(true);
+        },
+        onCollabEvent: (type, data) => {
+          if (window.TravelSyncClient && TravelSyncClient.sendWsEvent) {
+            TravelSyncClient.sendWsEvent(type, data);
+          }
+        },
+      });
+      row.appendChild(spotPanel);
+    }
+
+    row.addEventListener("dragstart", (e) => {
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", di + ":" + ai);
+      e.dataTransfer.setData(
+        "application/x-act",
+        JSON.stringify({ day: di, index: ai })
+      );
+      dragState = { fromDay: di, fromIndex: ai };
+      row.classList.add("dragging");
+      row.dataset.dragging = "1";
+      const list = row.parentElement;
+      if (list) list.classList.add("drag-active");
+      const tNow = activeTrip();
+      if (tNow && tNow.days) {
+        tNow.days.forEach((_, idx) => {
+          state.openDays[idx] = true;
+        });
+        document.querySelectorAll(".day-card").forEach((c) => c.classList.add("is-open"));
+        document.querySelectorAll(".day-body").forEach((b) => {
+          b.style.maxHeight = "none";
+          b.style.padding = "14px 16px 18px";
+        });
+      }
+      hapticLight();
+    });
+    row.addEventListener("dragend", () => {
+      row.classList.remove("dragging");
+      row.dataset.dragging = "0";
+      document.querySelectorAll(".act-row.drag-over").forEach((el) => {
+        el.classList.remove("drag-over");
+      });
+      document
+        .querySelectorAll(".act-list.drag-active, .act-list.is-drop-target")
+        .forEach((el) => {
+          el.classList.remove("drag-active");
+          el.classList.remove("is-drop-target");
+        });
+      document.querySelectorAll(".day-card.is-drop-day").forEach((el) => {
+        el.classList.remove("is-drop-day");
+      });
+      if (dragState) {
+        const tNow = activeTrip();
+        if (tNow) {
+          pushUndo();
+          syncAllDaysFromDom(tNow);
+          touch(tNow);
+          renderDays(tNow);
+          renderOverview(tNow);
+          scheduleMapRefresh(true);
+        }
+        dragState = null;
+      }
+    });
+
+    handle.addEventListener("mousedown", () => {
+      row.draggable = true;
+    });
+    [time, place, note, navBtn, del, dial, gps, latIn, lngIn].forEach((el) => {
+      if (!el) return;
       el.addEventListener("mousedown", () => {
         row.draggable = false;
       });
@@ -2356,8 +3711,8 @@
         row.draggable = true;
       });
     });
-    row.append(dial, gps);
 
+    row.append(main, extra);
     return row;
   }
 
@@ -2417,12 +3772,14 @@
   }
 
   function readActFromRow(row) {
-    const inputs = row.querySelectorAll("input");
-    return {
-      time: inputs[0] ? inputs[0].value : "",
-      place: inputs[1] ? inputs[1].value : "",
-      note: inputs[2] ? inputs[2].value : "",
-    };
+    const placeEl = row.querySelector(".act-field-place input");
+    const timeEl = row.querySelector(".act-field-time input");
+    const noteEl = row.querySelector(".act-field-note input");
+    const base = row._actRef && typeof row._actRef === "object" ? Object.assign({}, row._actRef) : {};
+    base.place = placeEl ? placeEl.value : base.place || "";
+    base.time = timeEl ? timeEl.value : base.time || "";
+    base.note = noteEl ? noteEl.value : base.note || "";
+    return base;
   }
 
   /** 从所有 .act-list 的 DOM 顺序重建各天 activities（跨天拖后的权威来源） */
@@ -2585,13 +3942,15 @@
     const hint = $("route-km-hint");
     if (!t || !window.TravelMap) return;
     try {
-      const stats = await TravelMap.resolveTripPoints(t);
+      // network:false —— 只用已缓存坐标估算里程，不二次请求高德
+      const stats = await TravelMap.resolveTripPoints(t, { network: false });
       if (legend) {
         legend.textContent =
-          "约 " + (stats.totalKm ? stats.totalKm.toFixed(1) : "—") + " km · OSM";
+          "约 " + (stats.totalKm ? stats.totalKm.toFixed(1) : "—") + " km";
       }
+      const dayKm = stats.dayKm || (stats.perDay || []).map((d) => d.km);
       if (list) {
-        list.innerHTML = (stats.dayKm || [])
+        list.innerHTML = (dayKm || [])
           .map(
             (km, i) =>
               `<span class="day-km-pill">D${i + 1} · ${km ? km.toFixed(1) : "—"} km</span>`
@@ -3125,6 +4484,9 @@
     showView();
     renderRates();
     const t = activeTrip();
+    if (window.TravelSyncClient && TravelSyncClient.syncActiveWs) {
+      TravelSyncClient.syncActiveWs(t);
+    }
     if (!t) return;
     if (!t.companions) t.companions = [];
     renderOverview(t);
@@ -3768,9 +5130,22 @@
         const t = activeTrip();
         if (!t) return;
         t[key] = $(id).value;
+        // 改出发日：按各站停留天数重算返回日
+        if (key === "startDate" && (t.destinations || []).length) {
+          syncTripDatesFromStayDays(t);
+        }
+        // 改返回日：在站点数>0 时按总日历天重新均分 stayDays（用户手调总长）
+        if (key === "endDate" && (t.destinations || []).length) {
+          const n = t.destinations.length;
+          const total = dayCount(t.startDate, t.endDate) || n;
+          t.stayDays = allocateDisplayDays(total, n);
+        }
         touch(t);
         if (["title", "startDate"].includes(key)) renderTripList();
-        if (key === "startDate" || key === "endDate") renderOverview(t);
+        if (key === "startDate" || key === "endDate") {
+          renderOverview(t);
+          renderDestChips(t);
+        }
       });
     });
     $("trip-people").addEventListener("input", () => {
@@ -3799,37 +5174,44 @@
         }
       });
     }
-    // 灵感 pills
+
+    // 城市搜索选择器（摄影师推荐 / 周边快捷 数据源）
+    bindCityPicker();
+
+    // 灵感 pills：动态生成的 data-route / data-city 委托点击
     const pills = $("inspire-pills");
     if (pills) {
       pills.addEventListener("click", (e) => {
         const btn = e.target.closest(".inspire-pill");
         if (!btn) return;
-        const t = activeTrip();
-        if (!t) {
-          toast("请先打开或创建行程");
-          return;
-        }
+        const t = ensureActiveTrip({ title: "智能路线" });
         if (btn.dataset.route) {
           const raw = btn.dataset.route;
           if ($("route-ai-input")) $("route-ai-input").value = raw;
-          const parts =
-            (window.TravelGenerator &&
-              TravelGenerator.parseDestinations({ destination: raw })) ||
-            raw.split(/\s*→\s*/).map((s) => s.trim());
-          const dests = parts
-            .map((p) => toProvinceCityLabel(p) || p)
-            .filter(Boolean);
+          let dests = parseInput(raw).map(literalStationLabel).filter(Boolean);
+          if (!dests.length) {
+            dests = raw
+              .split(/\s*→\s*|\s*->\s*/)
+              .map((s) => literalStationLabel(s))
+              .filter(Boolean);
+          }
           if (dests.length) {
             setDestinations(t, dests);
+            if (!t.title || t.title === "未命名旅程" || t.title === "智能路线") {
+              t.title =
+                dests.map(displayCityShort).slice(0, 4).join("→") + " 之旅";
+            }
             touch(t);
             renderDestChips(t);
             renderTripList();
+            renderOverview(t);
             weatherCacheKey = "";
             loadWeather(false);
             scheduleMapRefresh(true);
             toast("已套用灵感：" + dests.map(displayCityShort).join(" → "));
             hapticOk();
+          } else {
+            toast("未能解析该灵感路线");
           }
           return;
         }
@@ -3965,11 +5347,20 @@
       toast("已删除");
     });
     $("btn-export-all").addEventListener("click", () => {
-      downloadJson(
-        { version: 1, trips: state.trips, rates: state.rates },
-        "travel-all.json"
-      );
-      toast("已导出");
+      const jsonText =
+        window.TravelExport && TravelExport.bundleToBackupJson
+          ? TravelExport.bundleToBackupJson(state.trips, state.rates, gearList)
+          : JSON.stringify(
+              { version: 2, trips: state.trips, rates: state.rates, gearList },
+              null,
+              2
+            );
+      if (window.TravelExport && TravelExport.downloadText) {
+        TravelExport.downloadText("travel-all.json", jsonText, "application/json");
+      } else {
+        downloadJson({ version: 2, trips: state.trips, rates: state.rates, gearList }, "travel-all.json");
+      }
+      toast("已导出完整备份（含器材库）");
     });
     $("btn-export-one").addEventListener("click", () => {
       const t = activeTrip();
@@ -3989,22 +5380,53 @@
           let trips = [];
           if (Array.isArray(data.trips)) trips = data.trips;
           else if (data.trip) trips = [data.trip];
-          if (data.rates) state.rates = Object.assign(state.rates, data.rates);
-          trips.forEach((tr) => {
-            if (!tr.id) tr.id = uid();
+          else if (Array.isArray(data.days)) trips = [data];
+          if (data.rates && typeof data.rates === "object") {
+            state.rates = Object.assign(state.rates, data.rates);
+          }
+          if (Array.isArray(data.gearList)) {
+            const byKey = new Map();
+            gearList.forEach((g, idx) => {
+              const k = g && g.name ? `${g.name}|${g.weight || ""}` : "";
+              if (k) byKey.set(k, idx);
+            });
+            data.gearList.forEach((g) => {
+              if (!g || typeof g !== "object") return;
+              const k = g.name ? `${g.name}|${g.weight || ""}` : "";
+              const copy = Object.assign({}, g, { id: g.id || uid() });
+              if (k && byKey.has(k)) {
+                gearList[byKey.get(k)] = copy;
+              } else {
+                gearList.push(copy);
+              }
+            });
+          }
+          const usedIds = new Set(state.trips.map((x) => x && x.id).filter(Boolean));
+          const imported = [];
+          trips.forEach((rawTr) => {
+            if (!rawTr || typeof rawTr !== "object") return;
+            const tr = JSON.parse(JSON.stringify(rawTr));
+            if (!tr.id || usedIds.has(tr.id)) {
+              tr.id = uid();
+            }
+            usedIds.add(tr.id);
             state.trips.unshift(tr);
+            imported.push(tr);
           });
-          if (trips[0]) state.activeId = trips[0].id;
+          if (imported[0]) state.activeId = imported[0].id;
           save();
           renderAll();
-          toast("导入成功");
+          toast("导入成功（已防重复 ID）");
         } catch (err) {
-          toast("导入失败");
+          toast("导入失败：JSON 格式无效");
         }
       };
       reader.readAsText(f, "utf-8");
       e.target.value = "";
     });
+
+    // 攻略识别导入
+    bindGuideImportUI();
 
     document.querySelectorAll(".tab").forEach((tab) => {
       tab.addEventListener("click", () => {
@@ -4175,10 +5597,18 @@
     }
     if ($("map-pick-day")) {
       $("map-pick-day").addEventListener("change", () => {
+        const di = Number($("map-pick-day").value);
+        // 切换目标日 → 只加载该日城市地图，更快
+        if (Number.isFinite(di)) {
+          scheduleMapRefresh(true, di, false, { cityOnly: true });
+        }
         if ($("chk-map-pick") && $("chk-map-pick").checked) {
-          toast("选点将加入 " + ($("map-pick-day").selectedOptions[0]
-            ? $("map-pick-day").selectedOptions[0].textContent
-            : "所选日"));
+          toast(
+            "当前城市/选点日：" +
+              ($("map-pick-day").selectedOptions[0]
+                ? $("map-pick-day").selectedOptions[0].textContent
+                : "D" + (di + 1))
+          );
         }
       });
     }
@@ -4259,9 +5689,18 @@
 
     if ($("map-focus-day")) {
       $("map-focus-day").addEventListener("change", () => {
-        scheduleMapRefresh(true);
         const v = $("map-focus-day").value;
-        toast(v === "all" ? "地图显示全部日" : "地图仅显示 D" + (Number(v) + 1));
+        if (v === "all") {
+          scheduleMapRefresh(true, undefined, false, {
+            cityOnly: false,
+            allDays: true,
+            allowAll: true,
+          });
+          toast("地图显示全部日（跨城）");
+        } else {
+          scheduleMapRefresh(true, Number(v), false, { cityOnly: true });
+          toast("仅加载 D" + (Number(v) + 1) + " 所在城市");
+        }
       });
     }
 
@@ -4286,7 +5725,11 @@
       if (TravelMap.clearSearchMarkers) TravelMap.clearSearchMarkers();
 
       const t = activeTrip();
-      const di = Number($("map-pick-day") && $("map-pick-day").value) || 0;
+      // 搜索默认偏置「当前工作日」所在城市，避免全国扫
+      const di =
+        getWorkingDayIndex(t) != null
+          ? getWorkingDayIndex(t)
+          : Number($("map-pick-day") && $("map-pick-day").value) || 0;
       const bias =
         t && t.days && t.days[di]
           ? dayCityOf(t, t.days[di])
@@ -4294,17 +5737,24 @@
 
       let list = [];
       try {
-        list = await TravelMap.searchPlaces(q, bias, { nearMap: true });
+        // 严格只搜当前城，不扫全国其它地区
+        list = await TravelMap.searchPlaces(q, bias, {
+          nearMap: true,
+          cityOnly: true,
+          cityLimit: true,
+        });
       } catch (err) {
         console.warn(err);
       }
       mapSearchHit = null;
       if (!list.length) {
         box.innerHTML =
-          '<div class="map-search-item"><small>没有找到「' +
+          '<div class="map-search-item"><small>在「' +
+          escapeHtml(bias || "当前城") +
+          "」未找到「" +
           escapeHtml(q) +
-          "」。可先缩放/平移地图到目标城市再搜，或勾选「选点」直接点地图。</small></div>";
-        toast("未找到地点，试试加城市名：如 杭州 西湖");
+          "」。可换当前城关键词、切换「选点目标日」，或直接用地图「选点」模式点击定位。</small></div>";
+        toast("未搜到相关地点 · 可换词或用地图选点");
         return;
       }
 
@@ -4405,6 +5855,56 @@
     if ($("map-search-add")) {
       $("map-search-add").addEventListener("click", addMapSearchHitToDay);
     }
+    if ($("map-amap-key") && window.TravelMap) {
+      $("map-amap-key").addEventListener("click", () => {
+        const curKey = TravelMap.getAmapKey ? TravelMap.getAmapKey() : "";
+        const curSec = TravelMap.getSecurityCode
+          ? TravelMap.getSecurityCode()
+          : "";
+        const nextKey = window.prompt(
+          "高德「Web端(JS API)」Key\n控制台创建应用后添加 Key，类型选 Web端(JS API)。\n留空并确定可清除。",
+          curKey || ""
+        );
+        if (nextKey == null) return;
+        const nextSec = window.prompt(
+          "安全密钥 securityJsCode（JS API 2.0 必填）\n在 Key 详情里查看/设置安全密钥，并配置域名白名单（127.0.0.1）。\n可留空（不推荐）。",
+          curSec || ""
+        );
+        if (nextSec == null) return;
+        if (TravelMap.setAmapKey) TravelMap.setAmapKey(nextKey, nextSec);
+        try {
+          localStorage.removeItem("travel_geo_cache_amap_v1");
+          localStorage.removeItem("travel_geo_cache_v4");
+          localStorage.removeItem("travel_geo_cache_v3");
+        } catch (_) {}
+        toast(
+          nextKey && nextKey.trim()
+            ? "已保存高德配置 · 刷新页面后生效更稳"
+            : "已清除高德 Key"
+        );
+        // 尝试立即拉起地图
+        if (TravelMap.ensureAmapSdk) {
+          if (nextKey && nextKey.trim()) {
+            TravelMap.ensureAmapSdk()
+              .then(() => {
+                TravelMap.ensureMap();
+                scheduleMapRefresh(true);
+                toast("高德地图已就绪");
+              })
+              .catch((e) => {
+                console.warn(e);
+                TravelMap.ensureMap();
+                scheduleMapRefresh(true);
+                toast("高德加载失败，已自动回退免 Key 开源地图");
+              });
+          } else {
+            TravelMap.ensureMap();
+            scheduleMapRefresh(true);
+          }
+        }
+      });
+    }
+
     if ($("map-search-input")) {
       $("map-search-input").addEventListener("keydown", (e) => {
         if (e.key === "Enter") {
@@ -4684,8 +6184,133 @@
       if (e.key === "Escape") {
         $("help-mask").classList.add("hidden");
         $("wizard-mask").classList.add("hidden");
+        if ($("guide-import-mask")) $("guide-import-mask").classList.add("hidden");
       }
     });
+
+    // 点击地图图钉时反向滚动高亮日程卡片
+    document.addEventListener("travel-map-select-activity", (ev) => {
+      const d = ev && ev.detail;
+      if (!d) return;
+      state.openDays[d.di] = true;
+      const t = activeTrip();
+      if (t) renderDays(t);
+      setTimeout(() => {
+        const targetRow = document.querySelector(`.act-row[data-day-index="${d.di}"][data-act-index="${d.ai}"]`);
+        if (targetRow) {
+          targetRow.scrollIntoView({ behavior: "smooth", block: "center" });
+          targetRow.classList.add("is-spot-highlighted");
+          setTimeout(() => targetRow.classList.remove("is-spot-highlighted"), 2000);
+        }
+      }, 60);
+    });
+
+    // 初始化多端协同客户端 & 城市攻略库按钮
+    if (window.TravelSyncClient) {
+      TravelSyncClient.init({
+        toast,
+        onRemoteTripSynced: (remoteTrip) => {
+          const idx = state.trips.findIndex((x) => x.id === remoteTrip.id);
+          if (idx >= 0) state.trips[idx] = remoteTrip;
+          else state.trips.unshift(remoteTrip);
+          if (!state.activeId) state.activeId = remoteTrip.id;
+          save();
+          renderAll();
+        },
+        onCloudTripsPulled: (cloudTrips) => {
+          cloudTrips.forEach((ct) => {
+            const idx = state.trips.findIndex((x) => x.id === ct.id);
+            if (idx >= 0) {
+              if ((ct.version || 0) >= (state.trips[idx].version || 0)) state.trips[idx] = ct;
+            } else {
+              state.trips.push(ct);
+            }
+          });
+          if (!state.activeId && state.trips[0]) state.activeId = state.trips[0].id;
+          save();
+          renderAll();
+        },
+        onWsTripUpdated: () => {
+          if (window.TravelSyncClient) TravelSyncClient.pullCloudTrips();
+        },
+        onWsSpotEvent: (msg) => {
+          toast(`${(msg.actor && msg.actor.display_name) || "旅伴"} 更新了机位互动`);
+        },
+      });
+      const tCur = activeTrip();
+      if (tCur && tCur.id && TravelSyncClient.isLoggedIn()) {
+        TravelSyncClient.connectTripWs(tCur.id);
+      }
+    }
+
+    const bindOptionalBtn = (id, fn) => {
+      const b = $(id);
+      if (b) b.addEventListener("click", fn);
+    };
+    bindOptionalBtn("btn-collab-sync", () => {
+      if (window.TravelSyncClient) TravelSyncClient.openCollabModal(activeTrip());
+    });
+    bindOptionalBtn("btn-city-intel", () => {
+      if (!window.TravelIntelUI) return;
+      TravelIntelUI.openIntelPanel(activeTrip(), {
+        toast,
+        onInsertToTrip: (card) => {
+          const t = activeTrip();
+          if (!t || !t.days || !t.days.length) {
+            toast("请先打开或新建一个行程");
+            return;
+          }
+          const di = getWorkingDayIndex(t);
+          const content = card.content || {};
+          t.days[di].activities.push({
+            time: "",
+            place: card.title,
+            note: content.avoidTip || content.note || "",
+            lat: content.lat,
+            lng: content.lng,
+            coordSystem: content.coordSystem || "wgs84",
+            coordStatus: content.lat != null ? "verified" : "unresolved",
+            intelMeta: {
+              category: card.category,
+              ticketInfo: content.ticketInfo || "",
+              costEst: content.costEst || "",
+              avoidTip: content.avoidTip || "",
+              rainBackup: content.rainBackup || "",
+              verified: card.verification_status === "verified",
+            },
+          });
+          state.openDays[di] = true;
+          touch(t);
+          renderDays(t);
+          scheduleMapRefresh(true, di);
+          toast(`已插入 D${di + 1}：${card.title}`);
+        },
+      });
+    });
+    bindOptionalBtn("btn-ai-settings", () => {
+      if (!window.TravelIntelUI) return;
+      TravelIntelUI.openAiSettingsModal({
+        toast,
+        onDraftImported: (draft) => {
+          draft.id = uid();
+          state.trips.unshift(draft);
+          state.activeId = draft.id;
+          save();
+          renderAll();
+          toast("已导入 ChatGPT 路书");
+        },
+      });
+    });
+    if ($("chk-photo-only")) {
+      $("chk-photo-only").addEventListener("change", () => scheduleMapRefresh(true));
+    }
+    if ($("chk-photo-rays")) {
+      $("chk-photo-rays").addEventListener("change", () => {
+        if (window.TravelMap && TravelMap.setShowPhotoRays) {
+          TravelMap.setShowPhotoRays($("chk-photo-rays").checked);
+        }
+      });
+    }
 
     // 离线状态指示 + Service Worker
     const pill = $("offline-pill");
@@ -4728,6 +6353,8 @@
     syncOnlinePill();
 
     renderAll();
+    // 灵感区默认按锚定城市渲染动态 pills（无行程时用上海）
+    renderDestPickGrid(activeTrip());
     if (activeTrip()) {
       scheduleMapRefresh(true);
       loadWeather(true);

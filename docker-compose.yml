@@ -1,0 +1,45 @@
+services:
+  travel-planner:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: fluid-travel-planner
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8765}:8765"
+    environment:
+      TRAVEL_DATA_DIR: /app/data
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////app/data/travel_planner.db}
+      TRAVEL_JWT_SECRET: ${TRAVEL_JWT_SECRET:-}
+      TRAVEL_CORS_ORIGINS: ${TRAVEL_CORS_ORIGINS:-*}
+      AI_DEFAULT_PROVIDER: ${AI_DEFAULT_PROVIDER:-openai}
+      AI_DEFAULT_BASE_URL: ${AI_DEFAULT_BASE_URL:-}
+      AI_DEFAULT_MODEL: ${AI_DEFAULT_MODEL:-}
+      AI_DEFAULT_KEY: ${AI_DEFAULT_KEY:-}
+    volumes:
+      - travel_data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/api/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  postgres:
+    image: postgres:16-alpine
+    profiles: ["postgres"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fluid}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fluidpass}
+      POSTGRES_DB: ${POSTGRES_DB:-travel_planner}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fluid}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  travel_data:
+  pg_data:

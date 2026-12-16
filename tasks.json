@@ -1,0 +1,511 @@
+{
+  "version": 1,
+  "project_name": "旅途 · Fluid Travel (多端协同 + AI 路书 + 摄影机位平台)",
+  "created_at": "2026-12-16 12:50:00",
+  "updated_at": "2026-12-16 13:51:08",
+  "tasks": [
+    {
+      "id": "T1",
+      "phase": "impl",
+      "title": "恢复免Key默认地图与坐标纠偏及导航深链",
+      "goal": "在 index.html 恢复 Leaflet 资源并移除 offline-map.js 引用；在 js/geo-utils.js 实现 WGS-84 与 GCJ-02 互转、距离与导航深链（高德/百度/Google Maps）工具；重构 js/map.js 默认使用 Leaflet + OSM/Carto/GeoQ 免 Key 可用，保留可选高德 Key 增强，禁止查不到地点时写城市中心伪坐标到缓存（标注 coordStatus='unresolved'）。",
+      "depends_on": [],
+      "scope_files": [
+        "index.html",
+        "js/geo-utils.js",
+        "js/map.js"
+      ],
+      "acceptance_criteria": [
+        "无高德 Key 时页面默认可正常渲染 Leaflet 地图、搜索与点击选点",
+        "geo-utils.js 导出 wgs84ToGcj02、gcj02ToWgs84 与 buildNavLinks",
+        "map.js 查无地点时不再写入城市中心伪坐标，明确标记 unresolved"
+      ],
+      "verify_commands": [
+        "node --check js/geo-utils.js",
+        "node --check js/map.js"
+      ],
+      "model_hint": "codex_run_task",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "low",
+      "fresh_chat": true,
+      "status": "passed",
+      "attempts": 2,
+      "thread_id": "01a27d4e-cf41-7101-bb65-c56018c1f252",
+      "notes": "gpt-6.2-sol 两轮只读审查意见已全部修复，node --check 与坐标系/多边形测试全部通过"
+    },
+    {
+      "id": "T2",
+      "phase": "impl",
+      "title": "修复SW缓存策略与攻略导入及KML/GPX解析",
+      "goal": "清理 sw.js 资源列表（去掉 offline-map.js 并限定同源缓存清理前缀，HTTP 5xx 不直接覆盖离线壳）；在 js/guide-import.js 增加 KML/GPX 解析、严格行程 JSON Schema 校验、备份导入保留原坐标/预算/清单，并将 AI 调用预留为可接入后端通用网关 / 自定义 OpenAI 兼容端点；在 js/export.js 增加 GPX/KML 导出。",
+      "depends_on": [
+        "T1"
+      ],
+      "scope_files": [
+        "sw.js",
+        "js/guide-import.js",
+        "js/export.js"
+      ],
+      "acceptance_criteria": [
+        "sw.js ASSETS 中无缺失脚本，activate 仅清理本应用前缀缓存",
+        "guide-import.js 支持 KML/GPX 解析且备份 JSON 导入不丢失坐标和预算",
+        "export.js 支持导出 GPX/KML 与完整备份数据"
+      ],
+      "verify_commands": [
+        "node --check sw.js",
+        "node --check js/guide-import.js",
+        "node --check js/export.js"
+      ],
+      "model_hint": "codex_run_task",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "low",
+      "fresh_chat": true,
+      "status": "passed",
+      "attempts": 1,
+      "thread_id": "01a27d55-2fe9-7533-85b6-cc6520c311c6",
+      "notes": "gpt-6.2-sol 复核问题已全部修清，node --check 与 GPX/KML/JSON 实测全部通过"
+    },
+    {
+      "id": "T3",
+      "phase": "impl",
+      "title": "清理离线瓦片弹窗并修复JSON全量备份与导航交互",
+      "goal": "在 js/app.js 移除对已废弃 OfflineMap 瓦片下载器的调用，改为轻量路线概览与每站导航深链按钮；修复全量 JSON 导出遗漏 gearList 及重复导入导致 id 冲突的问题；在 css/styles.css 补齐导航深链、未定位标记徽章与移动端基础排版。",
+      "depends_on": [
+        "T2"
+      ],
+      "scope_files": [
+        "js/app.js",
+        "css/styles.css"
+      ],
+      "acceptance_criteria": [
+        "app.js 不再调用 window.OfflineMap，每个活动节点可一键跳转高德/百度/Google 导航",
+        "全量 JSON 导出包含 gearList，重复导入自动重新分配不冲突的 trip id",
+        "无坐标活动展示待定位提醒标签"
+      ],
+      "verify_commands": [
+        "node --check js/app.js"
+      ],
+      "model_hint": "codex_run_task",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "low",
+      "fresh_chat": true,
+      "status": "passed",
+      "attempts": 1,
+      "thread_id": "01a27d58-c064-7de1-a9d0-d1505580422d",
+      "notes": "已修复手动坐标同步、拖拽readActFromRow保留完整字段、gearList恢复合并及stay-popover裁切，node --check通过"
+    },
+    {
+      "id": "T4",
+      "phase": "test",
+      "title": "Phase1 基线静态资源与坐标/解析逻辑自测",
+      "goal": "编写轻量 Python+Node 冒烟测试验证所有前端 JS 语法、index.html 引用的本地脚本均存在、geo-utils WGS84/GCJ02 往返误差可控且 navLinks 正确，删除废弃的 js/offline-map.js（确认无引用后）。",
+      "depends_on": [
+        "T3"
+      ],
+      "scope_files": [
+        "tests/test_baseline.py",
+        "js/offline-map.js"
+      ],
+      "acceptance_criteria": [
+        "tests/test_baseline.py 全部通过",
+        "index.html 与 sw.js 引用的所有本地脚本存在且通过 node --check"
+      ],
+      "verify_commands": [
+        "python -m pytest tests/test_baseline.py -q"
+      ],
+      "model_hint": "codex_run_task",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "low",
+      "fresh_chat": true,
+      "status": "passed",
+      "attempts": 1,
+      "thread_id": "",
+      "notes": "tests/test_baseline.py 3 passed，已清理废弃 js/offline-map.js"
+    },
+    {
+      "id": "T5",
+      "phase": "impl",
+      "title": "FastAPI后端配置与SQLite/PG多端数据库模型",
+      "goal": "建立 requirements.txt、backend/config.py、backend/db.py 与 backend/__init__.py，定义 User、Trip、TripMember、TripInvite、TripRevision、CityIntelCard 表结构，默认 SQLite WAL 模式并支持通过 DATABASE_URL 切换 PostgreSQL。",
+      "depends_on": [
+        "T4"
+      ],
+      "scope_files": [
+        "requirements.txt",
+        "backend/__init__.py",
+        "backend/config.py",
+        "backend/db.py"
+      ],
+      "acceptance_criteria": [
+        "SQLite WAL 初始化可自动建表，支持内存/临时库测试",
+        "所有表结构包含版本、外键与时间戳字段"
+      ],
+      "verify_commands": [
+        "python -c \"from backend.db import init_db; init_db('sqlite:///:memory:'); print('DB_OK')\""
+      ],
+      "model_hint": "codex_run_task",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "low",
+      "fresh_chat": true,
+      "status": "passed",
+      "attempts": 1,
+      "thread_id": "",
+      "notes": "requirements.txt 与 backend/config.py、backend/db.py 完成并验证建表通过"
+    },
+    {
+      "id": "T6",
+      "phase": "impl",
+      "title": "FastAPI主入口与账号JWT鉴权接口",
+      "goal": "实现 backend/auth.py（密码哈希校验、JWT 签发与解析、get_current_user 依赖）与 backend/main.py（健康检查 /api/health、注册/登录/用户信息接口、CORS 及挂载前端静态资源）。",
+      "depends_on": [
+        "T5"
+      ],
+      "scope_files": [
+        "backend/auth.py",
+        "backend/main.py"
+      ],
+      "acceptance_criteria": [
+        "POST /api/auth/register、/api/auth/login、GET /api/auth/me 可通过 TestClient 验证",
+        "GET /api/health 返回 200 且 GET / 可正常返回 index.html"
+      ],
+      "verify_commands": [
+        "python -c \"from fastapi.testclient import TestClient; from backend.main import app; c=TestClient(app); r=c.get('/api/health'); assert r.status_code==200\""
+      ],
+      "model_hint": "codex_run_task",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "low",
+      "fresh_chat": true,
+      "status": "passed",
+      "attempts": 1,
+      "thread_id": "",
+      "notes": "FastAPI入口、StaticFiles、PBKDF2+JWT注册登录与/api/health通过TestClient实测"
+    },
+    {
+      "id": "T7",
+      "phase": "impl",
+      "title": "主流大模型统一AI网关与攻略抓取代理解析",
+      "goal": "实现 backend/ai_gateway.py（统一适配 OpenAI/ChatGPT、Anthropic Claude、Google Gemini、DeepSeek、xAI Grok 及自定义 OpenAI 兼容 Base URL）与 backend/guide_proxy.py（带 SSRF 内网防护的网页攻略抓取及标准路书 JSON 校验提取），并挂载到 backend/main.py 的 /api/ai/* 与 /api/guide/fetch-url。",
+      "depends_on": [
+        "T6"
+      ],
+      "scope_files": [
+        "backend/ai_gateway.py",
+        "backend/guide_proxy.py",
+        "backend/main.py"
+      ],
+      "acceptance_criteria": [
+        "支持 openai/anthropic/gemini/deepseek/xai/custom 六类 provider 请求构建与响应解析",
+        "fetch-url 拦截 localhost/私网 IP 与非 http(s) 协议",
+        "AI 输出经过严格结构化清洗与默认值补全"
+      ],
+      "verify_commands": [
+        "python -c \"from backend.ai_gateway import list_supported_providers; assert len(list_supported_providers()) >= 5; print('AI_OK')\""
+      ],
+      "model_hint": "codex_run_task",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "low",
+      "fresh_chat": true,
+      "status": "passed",
+      "attempts": 1,
+      "thread_id": "",
+      "notes": "6大主流AI协议适配(含多模态识图)、SSRF内网拦截与路书JSON清洗实测通过"
+    },
+    {
+      "id": "T8",
+      "phase": "impl",
+      "title": "Docker与Docker Compose多端一键部署配置",
+      "goal": "编写 Dockerfile、docker-compose.yml 与 .dockerignore，支持单容器运行 FastAPI + 静态前端（挂载 /app/data 持久化 SQLite），并预留可选 PostgreSQL profile。",
+      "depends_on": [
+        "T7"
+      ],
+      "scope_files": [
+        "Dockerfile",
+        "docker-compose.yml",
+        ".dockerignore"
+      ],
+      "acceptance_criteria": [
+        "Dockerfile 与 docker-compose.yml 语法有效，配置了健康检查与持久化数据卷"
+      ],
+      "verify_commands": [
+        "docker compose config -q"
+      ],
+      "model_hint": "codex_run_task",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "low",
+      "fresh_chat": true,
+      "status": "passed",
+      "attempts": 1,
+      "thread_id": "",
+      "notes": "Dockerfile、docker-compose.yml、.dockerignore 配置完成并通过 docker compose config -q"
+    },
+    {
+      "id": "T9",
+      "phase": "impl",
+      "title": "行程云端CRUD、乐观锁冲突合并与操作历史回溯",
+      "goal": "实现 backend/sync_merge.py（版本比较、按天/字段级三方或非冲突自动合并、冲突明细返回）与 backend/trips_router.py（/api/trips CRUD、乐观锁 409 冲突详情、/api/trips/{id}/revisions 列表与一键回滚），挂载至 backend/main.py。",
+      "depends_on": [
+        "T6"
+      ],
+      "scope_files": [
+        "backend/sync_merge.py",
+        "backend/trips_router.py",
+        "backend/main.py"
+      ],
+      "acceptance_criteria": [
+        "不同天/不同字段并发修改可无损自动合并并递增 version",
+        "同节点冲突返回 409 及双方快照以便前端合并解决",
+        "每次保存写入 trip_revisions 且支持回滚恢复"
+      ],
+      "verify_commands": [
+        "python -c \"from backend.sync_merge import merge_trip_payload; print('MERGE_OK')\""
+      ],
+      "model_hint": "codex_run_task",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "low",
+      "fresh_chat": true,
+      "status": "passed",
+      "attempts": 1,
+      "thread_id": "",
+      "notes": "3方自动合并、409同节点冲突返回、历史版本与一键回滚通过TestClient实测"
+    },
+    {
+      "id": "T10",
+      "phase": "impl",
+      "title": "旅伴权限管理、邀请链接与WebSocket实时协同",
+      "goal": "实现 backend/collab_router.py（owner/editor/viewer 角色鉴权、邀请 token 创建与接受、旅伴权限修改与移除）与 backend/ws_hub.py（/ws/trips/{trip_id} 房间在线人数/成员状态、实时增量广播、摄影机位投票评论事件广播），挂载至 backend/main.py。",
+      "depends_on": [
+        "T9"
+      ],
+      "scope_files": [
+        "backend/collab_router.py",
+        "backend/ws_hub.py",
+        "backend/main.py"
+      ],
+      "acceptance_criteria": [
+        "viewer 无权修改行程，editor 不可删行程或转让 owner",
+        "邀请链接可加入团队成员列表",
+        "WebSocket 连接鉴权有效并向同房间其他客户端广播变更"
+      ],
+      "verify_commands": [
+        "python -c \"from backend.ws_hub import TripWsHub; print('WS_OK')\""
+      ],
+      "model_hint": "codex_run_task",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "low",
+      "fresh_chat": true,
+      "status": "passed",
+      "attempts": 1,
+      "thread_id": "",
+      "notes": "邀请链接、角色权限与WebSocket实时状态广播通过TestClient实测"
+    },
+    {
+      "id": "T11",
+      "phase": "impl",
+      "title": "可复用城市攻略情报库API（含核实状态）",
+      "goal": "实现 backend/intel_router.py 并挂载到 backend/main.py：支持按城市/分类（food/spot/stay/ticket/avoid/rain_backup）与 verification_status（verified/unverified）增删改查情报卡片，支持从行程活动沉淀为城市情报及一键插入行程。",
+      "depends_on": [
+        "T6"
+      ],
+      "scope_files": [
+        "backend/intel_router.py",
+        "backend/main.py"
+      ],
+      "acceptance_criteria": [
+        "支持按城市、分类与核实状态筛选情报卡",
+        "支持用户自有与团队共享行程沉淀入库"
+      ],
+      "verify_commands": [
+        "python -c \"from backend.intel_router import router; print('INTEL_OK')\""
+      ],
+      "model_hint": "codex_run_task",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "low",
+      "fresh_chat": true,
+      "status": "passed",
+      "attempts": 1,
+      "thread_id": "",
+      "notes": "可复用城市攻略情报库API与路由挂载完成"
+    },
+    {
+      "id": "T12",
+      "phase": "test",
+      "title": "后端认证、协同合并、WebSocket、AI与情报库全套测试",
+      "goal": "编写 tests/test_auth_trips.py、tests/test_collab_ws.py、tests/test_ai_intel.py，使用 FastAPI TestClient 与 mock HTTP 覆盖认证、权限边界、冲突合并、历史回滚、WebSocket 广播、AI 网关多提供商适配、SSRF 防护与城市情报库。",
+      "depends_on": [
+        "T7",
+        "T10",
+        "T11"
+      ],
+      "scope_files": [
+        "tests/test_auth_trips.py",
+        "tests/test_collab_ws.py",
+        "tests/test_ai_intel.py"
+      ],
+      "acceptance_criteria": [
+        "全部 pytest 用例无跳过且 100% 通过"
+      ],
+      "verify_commands": [
+        "python -m pytest tests/test_auth_trips.py tests/test_collab_ws.py tests/test_ai_intel.py -q"
+      ],
+      "model_hint": "codex_run_task",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "low",
+      "fresh_chat": true,
+      "status": "passed",
+      "attempts": 1,
+      "thread_id": "",
+      "notes": "Phase2/3后端全套pytest 6 passed，同时修复Clash Fake-IP对官方AI域名DNS误拦问题"
+    },
+    {
+      "id": "T13",
+      "phase": "impl",
+      "title": "SunCalc太阳/月亮方位角引擎与火烧云/星空评估升级",
+      "goal": "升级 js/astro.js 引入精确太阳/月亮位置（方位角 azimuthDeg、高度角 altitudeDeg、日出日落方位、黄金/蓝调窗、月相照明度与银河窗口）；升级 js/photo-extra.js 结合 Open-Meteo 高中低云量、能见度与月相输出更可信的火烧云与星空出片评分。",
+      "depends_on": [
+        "T4"
+      ],
+      "scope_files": [
+        "js/astro.js",
+        "js/photo-extra.js"
+      ],
+      "acceptance_criteria": [
+        "astro.js 导出太阳/月亮方位角与高度角计算函数并给出顺逆光判断",
+        "photo-extra.js 输出结构化火烧云与银河/星空出片评分及建议"
+      ],
+      "verify_commands": [
+        "node --check js/astro.js",
+        "node --check js/photo-extra.js"
+      ],
+      "model_hint": "codex_run_task",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "low",
+      "fresh_chat": true,
+      "status": "passed",
+      "attempts": 1,
+      "thread_id": "",
+      "notes": "SunCalc 太阳/月亮方位角高度角、顺逆光判断与火烧云/星空评分通过 Node 实测"
+    },
+    {
+      "id": "T14",
+      "phase": "impl",
+      "title": "日程内嵌摄影机位卡片与地图SunCalc光影方位射线",
+      "goal": "新增 js/modules/photo-spot.js 并更新 js/map.js、css/styles.css：在每条日程卡片上提供「摄影点位」开关，展开机位坐标、拍摄朝向角、推荐焦段/滤镜/三脚架、最佳季节、参考图链接、旅伴投票/评论与已拍状态；在地图上为摄影点绘制日出/日落/选定时刻光影方位射线与朝向扇区；实现悬停高亮（不跳图）+ 点击定位/反向定位 + 切日自动 fitBounds + 机位图层开关。",
+      "depends_on": [
+        "T13"
+      ],
+      "scope_files": [
+        "js/modules/photo-spot.js",
+        "js/map.js",
+        "css/styles.css"
+      ],
+      "acceptance_criteria": [
+        "日程节点勾选为摄影点后可编辑完整机位信息并在地图绘制太阳方位射线",
+        "支持顺逆光判断提示与旅伴对机位的投票/状态切换"
+      ],
+      "verify_commands": [
+        "node --check js/modules/photo-spot.js",
+        "node --check js/map.js"
+      ],
+      "model_hint": "codex_run_task",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "low",
+      "fresh_chat": true,
+      "status": "passed",
+      "attempts": 1,
+      "thread_id": "",
+      "notes": "日程内嵌摄影机位面板与地图SunCalc光影射线、悬停高亮/点击定位通过Node校验"
+    },
+    {
+      "id": "T15",
+      "phase": "impl",
+      "title": "前端协同同步客户端、多模型AI设置与城市攻略库UI",
+      "goal": "新增 js/modules/sync-client.js（账号登录/注册、云端同步、离线编辑队列、WebSocket 实时状态与冲突合并/历史回滚弹窗）与 js/modules/intel-ui.js（可复用城市攻略情报库侧栏/弹窗、主流大模型配置、免Key Prompt 一键复制回填），并接入 js/app.js。",
+      "depends_on": [
+        "T12",
+        "T14"
+      ],
+      "scope_files": [
+        "js/modules/sync-client.js",
+        "js/modules/intel-ui.js",
+        "js/app.js"
+      ],
+      "acceptance_criteria": [
+        "登录与未登录游客模式均可流畅工作，断网编辑联网可回传同步",
+        "攻略库可按城市与核实状态筛选并一键插入当前日程",
+        "支持切换主流大模型或免 Key 复制 Prompt 给 ChatGPT 回填"
+      ],
+      "verify_commands": [
+        "node --check js/modules/sync-client.js",
+        "node --check js/modules/intel-ui.js",
+        "node --check js/app.js"
+      ],
+      "model_hint": "codex_run_task",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "low",
+      "fresh_chat": true,
+      "status": "passed",
+      "attempts": 1,
+      "thread_id": "",
+      "notes": "sync-client.js、intel-ui.js 与 app.js 协同/情报库/摄影联动接线通过 node --check"
+    },
+    {
+      "id": "T16",
+      "phase": "impl",
+      "title": "天青柔光玻璃UI升级、Bento小组件、双端布局与单文件离线路书",
+      "goal": "全面落地天青柔光玻璃材质视觉系统（浅晴空流光/深海夜幕流光 + 高光磨砂玻璃卡片、去霓虹洋红）、Bento 概览小组件（大字号日历倒计时卡、圆形 SunCalc 光影表盘、胶囊搜索条、分节柔光进度条）、桌面经典双栏分屏与手机端(<768px)纯底部 Tab 独立分页切换；更新 index.html 与 js/export.js 升级单文件离线 HTML 路书导出。",
+      "depends_on": [
+        "T15"
+      ],
+      "scope_files": [
+        "index.html",
+        "css/styles.css",
+        "js/export.js"
+      ],
+      "acceptance_criteria": [
+        "桌面双栏分屏（左日程右全高地图）与手机端(<768px)纯底部 Tab 分页互不重叠",
+        "天青柔光玻璃材质 + Bento 小组件（日历卡、SunCalc 表盘、胶囊搜索、柔光进度条）完整落地",
+        "单文件导出 HTML 可脱离后端在移动端独立打开并展示导航深链与摄影/避坑信息"
+      ],
+      "verify_commands": [
+        "node --check js/export.js"
+      ],
+      "model_hint": "codex_run_task",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "low",
+      "fresh_chat": true,
+      "status": "passed",
+      "attempts": 1,
+      "thread_id": "",
+      "notes": "天青柔光玻璃UI、Bento小组件、双栏/手机纯底部Tab布局与单文件离线路书通过实测"
+    },
+    {
+      "id": "T17",
+      "phase": "release",
+      "title": "全链路端到端验证与文档及GitHub同步准备",
+      "goal": "编写 tests/test_e2e_smoke.py 验证后端启动托管全套静态资源、用户注册->建行程->情报库->协作邀请->历史回滚->导出流程，同步更新 sw.js 缓存列表（如需要）、README.md 与 docs/需求实现对照表.md。",
+      "depends_on": [
+        "T16"
+      ],
+      "scope_files": [
+        "tests/test_e2e_smoke.py",
+        "README.md",
+        "docs/需求实现对照表.md"
+      ],
+      "acceptance_criteria": [
+        "python -m pytest -q 全量通过",
+        "README.md 与 docs/需求实现对照表.md 准确反映最新架构与启动方式"
+      ],
+      "verify_commands": [
+        "python -m pytest -q"
+      ],
+      "model_hint": "codex_run_task",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "low",
+      "fresh_chat": true,
+      "status": "passed",
+      "attempts": 1,
+      "thread_id": "01a27d65-6752-7a31-b0fa-c673c7787c26",
+      "notes": "gpt-6.2-sol终审建议的4项问题已全部修清，python -m pytest -q 全量11项测试100%通过"
+    }
+  ]
+}

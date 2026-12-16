@@ -1,17 +1,23 @@
 /* 旅途 Fluid Travel · 轻量离线壳（缓存静态资源，不缓存地图瓦片） */
-/* 改 UI/逻辑后务必 bump CACHE，否则会一直吃到旧的单目的地页面 */
-const CACHE = "fluid-travel-v20-ai-route-ui";
+/* 改 UI/逻辑后务必 bump CACHE，否则会一直吃到旧页面 */
+const CACHE_PREFIX = "fluid-travel-";
+const CACHE = "fluid-travel-v25-soft-glass";
 const ASSETS = [
   "./",
   "./index.html",
   "./css/styles.css",
+  "./js/amap-config.js",
   "./js/city-catalog.js",
   "./js/app.js",
   "./js/generator.js",
-  "./js/map.js",
   "./js/geo-utils.js",
+  "./js/map.js",
   "./js/lottie-fx.js",
   "./js/export.js",
+  "./js/guide-import.js",
+  "./js/modules/photo-spot.js",
+  "./js/modules/sync-client.js",
+  "./js/modules/intel-ui.js",
   "./js/pack-smart.js",
   "./js/astro.js",
   "./js/gear.js",
@@ -39,7 +45,11 @@ self.addEventListener("activate", (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))
+        Promise.all(
+          keys
+            .filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE)
+            .map((k) => caches.delete(k))
+        )
       )
       .then(() => self.clients.claim())
   );
@@ -50,10 +60,11 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
 
   const url = new URL(req.url);
-  // 不拦截跨域 API / 瓦片（天气、地理编码、地图）
+  // 不拦截跨域 API / 瓦片与动态后端接口
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/ws/")) return;
 
-  // HTML / JS / CSS：网络优先，避免开发/更新后仍卡在旧壳（如单目的地）
+  // HTML / JS / CSS：网络优先，5xx 或断网时回退缓存
   const isAppShell =
     req.mode === "navigate" ||
     url.pathname.endsWith(".html") ||
@@ -65,10 +76,15 @@ self.addEventListener("fetch", (event) => {
   if (isAppShell) {
     event.respondWith(
       fetch(req)
-        .then((res) => {
+        .then(async (res) => {
           if (res && res.ok) {
             const clone = res.clone();
             caches.open(CACHE).then((c) => c.put(req, clone));
+            return res;
+          }
+          if (res && res.status >= 500) {
+            const cached = await caches.match(req);
+            if (cached) return cached;
           }
           return res;
         })

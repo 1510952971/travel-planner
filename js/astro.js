@@ -259,6 +259,199 @@
     };
   }
 
+  // —— SunCalc 精确天文方位算法（0°=正北, 90°=正东, 180°=正南, 270°=正西） ——
+  const RAD = Math.PI / 180;
+  const DEG = 180 / Math.PI;
+  const J2000 = 2451545;
+  const OBLIQUITY = RAD * 23.4397;
+
+  function _toDays(date) {
+    return toJulian(date) - J2000;
+  }
+
+  function _rightAscension(l, b) {
+    return Math.atan2(
+      Math.sin(l) * Math.cos(OBLIQUITY) - Math.tan(b) * Math.sin(OBLIQUITY),
+      Math.cos(l)
+    );
+  }
+
+  function _declination(l, b) {
+    return Math.asin(
+      Math.sin(b) * Math.cos(OBLIQUITY) +
+        Math.cos(b) * Math.sin(OBLIQUITY) * Math.sin(l)
+    );
+  }
+
+  function _siderealTime(d, lw) {
+    return RAD * (280.16 + 360.9856235 * d) - lw;
+  }
+
+  function _azimuth(H, phi, dec) {
+    return Math.atan2(
+      Math.sin(H),
+      Math.cos(H) * Math.sin(phi) - Math.tan(dec) * Math.cos(phi)
+    );
+  }
+
+  function _altitude(H, phi, dec) {
+    return Math.asin(
+      Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H)
+    );
+  }
+
+  function _solarMeanAnomaly(d) {
+    return RAD * (357.5291 + 0.98560028 * d);
+  }
+
+  function _eclipticLongitude(M) {
+    const C =
+      RAD *
+      (1.9148 * Math.sin(M) +
+        0.02 * Math.sin(2 * M) +
+        0.0003 * Math.sin(3 * M));
+    const P = RAD * 102.9372;
+    return M + C + P + Math.PI;
+  }
+
+  function _sunCoords(d) {
+    const M = _solarMeanAnomaly(d);
+    const L = _eclipticLongitude(M);
+    return { dec: _declination(L, 0), ra: _rightAscension(L, 0) };
+  }
+
+  function _moonCoords(d) {
+    const L = RAD * (218.316 + 13.176396 * d);
+    const M = RAD * (134.963 + 13.064993 * d);
+    const F = RAD * (93.272 + 13.22935 * d);
+    const l = L + RAD * 6.289 * Math.sin(M);
+    const b = RAD * 5.128 * Math.sin(F);
+    const dt = 385001 - 20905 * Math.cos(M);
+    return { ra: _rightAscension(l, b), dec: _declination(l, b), dist: dt };
+  }
+
+  function _normBearing(azRad) {
+    // SunCalc azimuth is from South westward -> convert to clockwise from North
+    const deg = ((azRad * DEG + 180) % 360 + 360) % 360;
+    return Math.round(deg * 10) / 10;
+  }
+
+  function getSunPosition(date, lat, lng) {
+    const dObj = date instanceof Date ? date : new Date(date);
+    if (Number.isNaN(dObj.getTime())) return null;
+    const lw = RAD * -Number(lng);
+    const phi = RAD * Number(lat);
+    const d = _toDays(dObj);
+    const c = _sunCoords(d);
+    const H = _siderealTime(d, lw) - c.ra;
+    return {
+      azimuthDeg: _normBearing(_azimuth(H, phi, c.dec)),
+      altitudeDeg: Math.round(_altitude(H, phi, c.dec) * DEG * 10) / 10,
+    };
+  }
+
+  function getMoonPosition(date, lat, lng) {
+    const dObj = date instanceof Date ? date : new Date(date);
+    if (Number.isNaN(dObj.getTime())) return null;
+    const lw = RAD * -Number(lng);
+    const phi = RAD * Number(lat);
+    const d = _toDays(dObj);
+    const c = _moonCoords(d);
+    const H = _siderealTime(d, lw) - c.ra;
+    let h = _altitude(H, phi, c.dec);
+    // refraction correction
+    h = h + RAD * 0.017 / Math.tan(h + RAD * 10.26 / (h + RAD * 5.1));
+    return {
+      azimuthDeg: _normBearing(_azimuth(H, phi, c.dec)),
+      altitudeDeg: Math.round(h * DEG * 10) / 10,
+      distanceKm: Math.round(c.dist),
+    };
+  }
+
+  function getMoonIllumination(date) {
+    const dObj = date instanceof Date ? date : new Date(date || Date.now());
+    const d = _toDays(dObj);
+    const s = _sunCoords(d);
+    const m = _moonCoords(d);
+    const sdist = 149598000;
+    const phi = Math.acos(
+      Math.sin(s.dec) * Math.sin(m.dec) +
+        Math.cos(s.dec) * Math.cos(m.dec) * Math.cos(s.ra - m.ra)
+    );
+    const inc = Math.atan2(sdist * Math.sin(phi), m.dist - sdist * Math.cos(phi));
+    const angle = Math.atan2(
+      Math.cos(s.dec) * Math.sin(s.ra - m.ra),
+      Math.sin(s.dec) * Math.cos(m.dec) -
+        Math.cos(s.dec) * Math.sin(m.dec) * Math.cos(s.ra - m.ra)
+    );
+    const fraction = Math.round(((1 + Math.cos(inc)) / 2) * 1000) / 1000;
+    const phase = Math.round((0.5 + (0.5 * inc * (angle < 0 ? -1 : 1)) / Math.PI) * 1000) / 1000;
+    let phaseLabel = "蛾眉月";
+    if (phase < 0.05 || phase > 0.95) phaseLabel = "新月(暗夜极佳)";
+    else if (phase < 0.22) phaseLabel = "蛾眉月";
+    else if (phase < 0.28) phaseLabel = "上弦月";
+    else if (phase < 0.46) phaseLabel = "盈凸月";
+    else if (phase < 0.54) phaseLabel = "满月(月光较强)";
+    else if (phase < 0.72) phaseLabel = "亏凸月";
+    else if (phase < 0.78) phaseLabel = "下弦月";
+    else phaseLabel = "残月";
+    return { fraction, phase, angleDeg: Math.round(angle * DEG), phaseLabel };
+  }
+
+  function compassDirLabel(deg) {
+    const dirs = ["正北", "东北", "正东", "东南", "正南", "西南", "正西", "西北"];
+    return dirs[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
+  }
+
+  /** 判断机位拍摄朝向与太阳方位角的顺/逆/侧光关系 */
+  function classifyLightDirection(cameraBearingDeg, sunAzimuthDeg) {
+    if (cameraBearingDeg == null || sunAzimuthDeg == null) {
+      return { relation: "未知", diffDeg: null, tip: "填写机位朝向角后可自动判断顺逆光" };
+    }
+    const cam = ((Number(cameraBearingDeg) % 360) + 360) % 360;
+    const sun = ((Number(sunAzimuthDeg) % 360) + 360) % 360;
+    let diff = Math.abs(cam - sun);
+    if (diff > 180) diff = 360 - diff;
+    diff = Math.round(diff);
+    if (diff <= 35) return { relation: "逆光", diffDeg: diff, tip: "太阳正对镜头方向，注意眩光/剪影或摇黑卡/HDR" };
+    if (diff <= 65) return { relation: "侧逆光", diffDeg: diff, tip: "立体轮廓感强，适合风景纵深与水面反光" };
+    if (diff <= 115) return { relation: "侧光", diffDeg: diff, tip: "明暗层次均衡，建筑与山体纹理表现佳" };
+    if (diff <= 145) return { relation: "侧顺光", diffDeg: diff, tip: "受光均匀且保留少量阴影层次" };
+    return { relation: "顺光", diffDeg: diff, tip: "主体全亮色彩饱满，暗部细节干净" };
+  }
+
+  /** 综合计算某机位在指定日期时刻的光影全览 */
+  function spotLightSummary(lat, lng, dateStr, timeHM, bearingDeg) {
+    if (lat == null || lng == null || !dateStr) return null;
+    const ev = solarEvents(lat, lng, dateStr);
+    if (!ev) return null;
+    const hm = timeHM && String(timeHM).includes(":") ? timeHM : fmtHM(ev.sunset);
+    const dt = new Date(`${dateStr}T${hm}:00`);
+    const sun = getSunPosition(dt, lat, lng);
+    const sunrisePos = getSunPosition(ev.sunrise, lat, lng);
+    const sunsetPos = getSunPosition(ev.sunset, lat, lng);
+    const moon = getMoonPosition(dt, lat, lng);
+    const moonIllum = getMoonIllumination(dt);
+    const lightDir =
+      bearingDeg != null && bearingDeg !== "" && sun
+        ? classifyLightDirection(Number(bearingDeg), sun.azimuthDeg)
+        : null;
+    return {
+      date: dateStr,
+      time: hm,
+      sunriseHM: fmtHM(ev.sunrise),
+      sunsetHM: fmtHM(ev.sunset),
+      sunriseAzimuth: sunrisePos ? sunrisePos.azimuthDeg : null,
+      sunsetAzimuth: sunsetPos ? sunsetPos.azimuthDeg : null,
+      sun,
+      moon,
+      moonIllum,
+      lightDir,
+      golden: ev.golden.map((g) => ({ name: g.name, start: fmtHM(g.start), end: fmtHM(g.end) })),
+      blue: ev.blue.map((b) => ({ name: b.name, start: fmtHM(b.start), end: fmtHM(b.end) })),
+    };
+  }
+
   global.TravelAstro = {
     solarEvents,
     fmtHM,
@@ -268,5 +461,11 @@
     minutesToHM,
     toMinutes,
     galaxySeasonTip,
+    getSunPosition,
+    getMoonPosition,
+    getMoonIllumination,
+    compassDirLabel,
+    classifyLightDirection,
+    spotLightSummary,
   };
 })(typeof window !== "undefined" ? window : globalThis);

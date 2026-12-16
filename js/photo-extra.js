@@ -126,6 +126,52 @@
     });
   }
 
+  function evaluateShootScores(atmosphere, moonIllum, lat, dateStr) {
+    const ev = atmosphere && atmosphere.evening ? atmosphere.evening : null;
+    let fireScore = 45;
+    let fireLabel = "条件一般";
+    if (ev && ev.cloud != null) {
+      const hi = ev.high != null ? ev.high : ev.cloud * 0.5;
+      const mid = ev.mid != null ? ev.mid : ev.cloud * 0.3;
+      const lo = ev.low != null ? ev.low : ev.cloud * 0.3;
+      const visKm = ev.vis != null ? ev.vis / 1000 : 15;
+      // 理想火烧云：中高云 35~75%，低云 < 40%，能见度较好
+      const cloudBonus =
+        (hi >= 30 && hi <= 78 ? 30 : hi > 15 ? 14 : 4) +
+        (mid >= 20 && mid <= 65 ? 18 : 6) -
+        (lo > 55 ? 25 : lo > 35 ? 10 : 0);
+      const visBonus = visKm >= 18 ? 15 : visKm >= 10 ? 8 : -10;
+      fireScore = Math.max(5, Math.min(98, Math.round(35 + cloudBonus + visBonus)));
+      if (fireScore >= 75) fireLabel = "火烧云高潜力";
+      else if (fireScore >= 55) fireLabel = "有霞光机会";
+      else if (lo > 70) fireLabel = "低云偏厚易遮挡";
+      else fireLabel = "偏通透/常规晚霞";
+    }
+
+    // 星空/银河评分：总云量 + 月相照明 + 银河季
+    const month = dateStr ? Number(String(dateStr).slice(5, 7)) : new Date().getMonth() + 1;
+    const totalCloud = ev && ev.cloud != null ? ev.cloud : 40;
+    const moonFrac = moonIllum && moonIllum.fraction != null ? moonIllum.fraction : 0.3;
+    const seasonBonus = month >= 5 && month <= 9 ? 20 : month === 4 || month === 10 ? 8 : -5;
+    const starScore = Math.max(
+      5,
+      Math.min(
+        98,
+        Math.round(80 - totalCloud * 0.65 - moonFrac * 35 + seasonBonus - (Math.abs(lat || 35) > 55 ? 15 : 0))
+      )
+    );
+    const starLabel =
+      starScore >= 75 ? "星空/银河极佳" : starScore >= 50 ? "部分时段可拍星" : "云多或月光强，建议夜景";
+
+    return {
+      fireCloudScore: fireScore,
+      fireCloudLabel: fireLabel,
+      starScore,
+      starLabel,
+      bestWindowTip: fireScore >= starScore ? `建议日落前后盯紧霞光（${fireLabel}）` : `夜间暗窗条件较佳（${starLabel}）`,
+    };
+  }
+
   global.TravelPhotoExtra = {
     fetchPhotoAtmosphere,
     fireCloudHint,
@@ -134,5 +180,6 @@
     loadBuddies,
     saveBuddies,
     matchBuddies,
+    evaluateShootScores,
   };
 })(typeof window !== "undefined" ? window : globalThis);

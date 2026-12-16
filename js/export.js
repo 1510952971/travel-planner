@@ -107,57 +107,156 @@
   }
 
   function tripToShareHtml(t) {
-    const md = tripToMarkdown(t);
-    const body = md
-      .split("\n")
-      .map((line) => {
-        if (line.startsWith("# ")) return "<h1>" + esc(line.slice(2)) + "</h1>";
-        if (line.startsWith("## ")) return "<h2>" + esc(line.slice(3)) + "</h2>";
-        if (line.startsWith("### ")) return "<h3>" + esc(line.slice(4)) + "</h3>";
-        if (line.startsWith("- ")) return "<li>" + inline(line.slice(2)) + "</li>";
-        if (line.trim() === "---") return "<hr/>";
-        if (line.startsWith("*") && line.endsWith("*"))
-          return "<p class='muted'>" + esc(line.replace(/^\*|\*$/g, "")) + "</p>";
-        if (!line.trim()) return "";
-        return "<p>" + esc(line) + "</p>";
+    if (!t) return "<!doctype html><html><body></body></html>";
+    const destLabel =
+      (Array.isArray(t.destinations) && t.destinations.length
+        ? t.destinations.join(" → ")
+        : null) ||
+      t.destination ||
+      "—";
+    const buildLinks =
+      global.TravelGeo && global.TravelGeo.buildNavLinks
+        ? global.TravelGeo.buildNavLinks
+        : function (place, lat, lng) {
+            const q = encodeURIComponent(lat != null && lng != null ? lat + "," + lng : place || "目的地");
+            return {
+              amap: "https://uri.amap.com/search?keyword=" + encodeURIComponent(place || "目的地"),
+              baidu: "https://api.map.baidu.com/geocoder?address=" + encodeURIComponent(place || "目的地") + "&output=html",
+              google: "https://www.google.com/maps/search/?api=1&query=" + q,
+              hasCoords: lat != null && lng != null,
+            };
+          };
+
+    const daysHtml = (t.days || [])
+      .map((d, di) => {
+        const acts = (d.activities || [])
+          .map((a) => {
+            const pt = _actWgs(a);
+            const links = buildLinks(a.place || d.city || "", pt ? pt[0] : null, pt ? pt[1] : null, "wgs84");
+            const intel = a.intelMeta || {};
+            const ps = a.isPhotoSpot && a.photoSpot ? a.photoSpot : null;
+            const metaBits = [
+              intel.ticketInfo ? "🎫 " + esc(intel.ticketInfo) : "",
+              intel.costEst ? "💰 " + esc(intel.costEst) : "",
+              intel.avoidTip ? "⚠️ " + esc(intel.avoidTip) : "",
+              intel.rainBackup ? "🌧️ " + esc(intel.rainBackup) : "",
+            ].filter(Boolean);
+            const photoBits = ps
+              ? [
+                  ps.focalMm ? "📷 " + esc(ps.focalMm) : "",
+                  ps.bearingDeg != null ? "🧭 朝向 " + esc(ps.bearingDeg) + "°" : "",
+                  ps.filter ? "🎛️ " + esc(ps.filter) : "",
+                  ps.pitfall ? "⚡ " + esc(ps.pitfall) : "",
+                ].filter(Boolean)
+              : [];
+            return `<li class="act">
+              <div class="act-top">
+                <span class="time">${esc(a.time || "—")}</span>
+                <strong>${esc(a.place || "未命名站点")}</strong>
+                ${pt ? `<span class="coord">${pt[0].toFixed(4)}, ${pt[1].toFixed(4)}</span>` : `<span class="coord warn">待定位</span>`}
+              </div>
+              ${a.note ? `<p class="note">${esc(a.note)}</p>` : ""}
+              ${metaBits.length ? `<div class="chips">${metaBits.map((m) => `<span>${m}</span>`).join("")}</div>` : ""}
+              ${photoBits.length ? `<div class="chips photo">${photoBits.map((m) => `<span>${m}</span>`).join("")}</div>` : ""}
+              <div class="navs">
+                <a href="${esc(links.amap)}" target="_blank" rel="noopener">高德导航</a>
+                <a href="${esc(links.baidu)}" target="_blank" rel="noopener">百度导航</a>
+                <a href="${esc(links.google)}" target="_blank" rel="noopener">Google</a>
+              </div>
+            </li>`;
+          })
+          .join("");
+        return `<section class="card day-sec" data-day="${di}">
+          <h3>D${di + 1} · ${esc(d.title || "")} <small>${esc(d.date || "")} ${esc(d.city || "")}</small></h3>
+          ${d.note ? `<p class="day-note">${esc(d.note)}</p>` : ""}
+          <ul class="acts">${acts}</ul>
+        </section>`;
       })
-      .join("\n");
+      .join("");
 
-    // wrap consecutive li
-    const wrapped = body.replace(/(<li>[\s\S]*?<\/li>\n?)+/g, (m) => "<ul>" + m + "</ul>");
+    const packHtml = (t.pack || [])
+      .map(
+        (p, idx) =>
+          `<label class="chk-row"><input type="checkbox" data-pack="${idx}" ${p.done ? "checked" : ""}/> <span>${esc(p.name || "")}</span></label>`
+      )
+      .join("");
+    const budgetTotal = (t.budget || []).reduce((s, b) => s + (Number(b.amount) || 0), 0);
+    const budgetHtml = (t.budget || [])
+      .map(
+        (b) =>
+          `<li><span>${esc(b.category || "")} · ${esc(b.note || "")}</span><strong>${esc(b.amount || 0)} ${esc(b.currency || "CNY")}</strong></li>`
+      )
+      .join("");
 
+    const storeKey = "roadbook_chk_" + (t.id || "local");
     return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>${esc(t.title || "旅程")}</title>
+<title>${esc(t.title || "离线路书")} · Fluid Travel</title>
 <style>
-  :root { color-scheme: light dark; }
-  body { font-family: "Noto Sans SC", system-ui, sans-serif; max-width: 720px; margin: 0 auto; padding: 32px 20px 64px;
-    background: #f3f2f0; color: #1a1a1e; line-height: 1.65; }
-  @media (prefers-color-scheme: dark) {
-    body { background: #121214; color: #f4f4f6; }
-    h1,h2,h3 { color: #fff; }
-    .card { background: #1c1c20; border-color: #333; }
-  }
-  h1 { font-size: 1.75rem; letter-spacing: -0.02em; }
-  h2 { margin-top: 2rem; font-size: 1.15rem; border-left: 3px solid #00e8f0; padding-left: 10px; }
-  h3 { margin-top: 1.25rem; color: #6b6b76; font-size: 1rem; }
-  ul { padding-left: 1.2rem; }
-  li { margin: 0.35rem 0; }
-  .card { background: #fff; border: 1px solid #e5e5ea; border-radius: 16px; padding: 20px 22px; margin-top: 12px;
-    box-shadow: 0 8px 30px rgba(0,0,0,.06); }
-  .muted { color: #8b8b98; font-size: 0.85rem; }
-  .badge { display:inline-block; background: linear-gradient(135deg,#00e8f0,#ff2e93); color:#0a0a0c;
-    font-weight:700; font-size:0.7rem; padding:4px 10px; border-radius:999px; }
+  :root{--bg:#eaf2ff;--card:rgba(255,255,255,.76);--ink:#0f172a;--muted:#475569;--blue:#3b82f6}
+  body{margin:0;padding:18px 14px 48px;font-family:"Noto Sans SC",system-ui,sans-serif;color:var(--ink);background:radial-gradient(800px 480px at 10% 0%,rgba(96,165,250,.35),transparent 60%),radial-gradient(700px 440px at 90% 10%,rgba(59,130,246,.22),transparent 58%),var(--bg)}
+  .wrap{max-width:780px;margin:0 auto}
+  .hero,.card{background:var(--card);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border:1px solid rgba(255,255,255,.9);border-radius:22px;padding:18px;margin-bottom:14px;box-shadow:0 12px 32px rgba(30,64,175,.1)}
+  h1{margin:0 0 6px;font-size:1.55rem}
+  .meta{color:var(--muted);font-size:.86rem}
+  .pills{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+  .pill{border:1px solid rgba(59,130,246,.28);background:rgba(255,255,255,.7);border-radius:999px;padding:5px 12px;font-size:12px;cursor:pointer}
+  .pill.active{background:var(--blue);color:#fff;border-color:var(--blue)}
+  .acts{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:10px}
+  .act{padding:12px;border-radius:16px;background:rgba(255,255,255,.7);border:1px solid rgba(59,130,246,.16)}
+  .act-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .time{font-weight:700;color:var(--blue)}
+  .coord{font-size:11px;color:var(--muted);margin-left:auto}
+  .coord.warn{color:#b45309}
+  .note{margin:6px 0 0;font-size:.88rem;color:var(--muted)}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+  .chips span{font-size:11.5px;padding:3px 8px;border-radius:999px;background:rgba(59,130,246,.1)}
+  .chips.photo span{background:rgba(245,158,11,.14)}
+  .navs{display:flex;gap:8px;margin-top:8px}
+  .navs a{font-size:12px;text-decoration:none;color:#1d4ed8;background:rgba(59,130,246,.12);padding:4px 10px;border-radius:999px}
+  .chk-row{display:flex;align-items:center;gap:8px;padding:6px 0;font-size:.9rem}
+  .bud-list{list-style:none;padding:0;margin:8px 0 0}
+  .bud-list li{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px dashed rgba(15,23,42,.08);font-size:.9rem}
 </style>
 </head>
 <body>
-<span class="badge">Fluid Travel</span>
-<div class="card">
-${wrapped}
+<div class="wrap">
+  <header class="hero">
+    <h1>${esc(t.title || "旅途离线路书")}</h1>
+    <div class="meta">${esc(destLabel)} · ${esc(t.startDate || "")} ~ ${esc(t.endDate || "")} · ${esc(t.people || 1)}人</div>
+    ${t.summary ? `<p style="margin:8px 0 0;font-size:.92rem">${esc(t.summary)}</p>` : ""}
+    <div class="pills" id="day-pills">
+      <button type="button" class="pill active" data-d="all">全部日程</button>
+      ${(t.days || []).map((_, i) => `<button type="button" class="pill" data-d="${i}">D${i + 1}</button>`).join("")}
+    </div>
+  </header>
+  ${daysHtml}
+  ${packHtml ? `<section class="card"><h3>行前清单（离线可勾选保存）</h3>${packHtml}</section>` : ""}
+  ${budgetHtml ? `<section class="card"><h3>预算明细（参考合计 ${budgetTotal}）</h3><ul class="bud-list">${budgetHtml}</ul></section>` : ""}
+  ${t.notes ? `<section class="card"><h3>备忘</h3><p>${esc(t.notes)}</p></section>` : ""}
 </div>
+<script>
+(function(){
+  var k=${JSON.stringify(storeKey)};
+  document.getElementById('day-pills').addEventListener('click',function(e){
+    var b=e.target.closest('[data-d]'); if(!b) return;
+    var v=b.getAttribute('data-d');
+    document.querySelectorAll('#day-pills .pill').forEach(function(p){p.classList.toggle('active',p===b);});
+    document.querySelectorAll('.day-sec').forEach(function(s){s.style.display=(v==='all'||s.getAttribute('data-day')===v)?'':'none';});
+  });
+  try{
+    var saved=JSON.parse(localStorage.getItem(k)||'{}');
+    document.querySelectorAll('[data-pack]').forEach(function(inp){
+      var idx=inp.getAttribute('data-pack');
+      if(saved[idx]!=null) inp.checked=!!saved[idx];
+      inp.addEventListener('change',function(){ saved[idx]=inp.checked; localStorage.setItem(k,JSON.stringify(saved)); });
+    });
+  }catch(_){}
+})();
+</script>
 </body>
 </html>`;
   }
@@ -350,11 +449,99 @@ ${wrapped}
     return "" + yy + mm + dd;
   }
 
+  function xmlEsc(s) {
+    return String(s || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&apos;");
+  }
+
+  function _actWgs(a) {
+    if (!a || a.lat == null || a.lng == null || a.lat === "" || a.lng === "") return null;
+    const la = Number(a.lat), ln = Number(a.lng);
+    if (!Number.isFinite(la) || !Number.isFinite(ln)) return null;
+    if (global.TravelGeo && global.TravelGeo.normalizeCoords) {
+      return global.TravelGeo.normalizeCoords(la, ln, a.coordSystem || "wgs84", "wgs84");
+    }
+    return [la, ln];
+  }
+
+  /** 导出 GPX 1.1（含航点与按日轨迹） */
+  function tripToGpx(t) {
+    if (!t) return "";
+    const wpts = [];
+    const trks = [];
+    (t.days || []).forEach((d, di) => {
+      const seg = [];
+      (d.activities || []).forEach((a) => {
+        const pt = _actWgs(a);
+        if (!pt) return;
+        const name = (a.place || "站点").trim();
+        const desc = [a.time || "", a.note || ""].filter(Boolean).join(" · ");
+        wpts.push(
+          `  <wpt lat="${pt[0].toFixed(6)}" lon="${pt[1].toFixed(6)}"><name>${xmlEsc(name)}</name>${
+            desc ? `<desc>${xmlEsc(desc)}</desc>` : ""
+          }</wpt>`
+        );
+        seg.push(`      <trkpt lat="${pt[0].toFixed(6)}" lon="${pt[1].toFixed(6)}"><name>${xmlEsc(name)}</name></trkpt>`);
+      });
+      if (seg.length >= 2) {
+        trks.push(`  <trk><name>${xmlEsc("D" + (di + 1) + " " + (d.title || ""))}</name><trkseg>\n${seg.join("\n")}\n  </trkseg></trk>`);
+      }
+    });
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Fluid Travel" xmlns="http://www.topografix.com/GPX/1/1">\n  <metadata><name>${xmlEsc(t.title || "旅程")}</name></metadata>\n${wpts.join("\n")}\n${trks.join("\n")}\n</gpx>`;
+  }
+
+  /** 导出完整备份 JSON（包含 trips、rates 与 gearList） */
+  function bundleToBackupJson(trips, rates, gearList) {
+    return JSON.stringify(
+      {
+        version: 2,
+        exportedAt: new Date().toISOString(),
+        trips: Array.isArray(trips) ? trips : [],
+        rates: rates || {},
+        gearList: Array.isArray(gearList) ? gearList : [],
+      },
+      null,
+      2
+    );
+  }
+
+  /** 导出 KML 2.2（可导入 Google Earth / 奥维 / 高德等） */
+  function tripToKml(t) {
+    if (!t) return "";
+    const pms = [];
+    (t.days || []).forEach((d, di) => {
+      const coords = [];
+      (d.activities || []).forEach((a) => {
+        const pt = _actWgs(a);
+        if (!pt) return;
+        const name = (a.place || "站点").trim();
+        const desc = [d.date ? `日期: ${d.date}` : "", a.time || "", a.note || ""].filter(Boolean).join("\n");
+        pms.push(
+          `    <Placemark><name>${xmlEsc(name)}</name><description>${xmlEsc(desc)}</description><Point><coordinates>${pt[1].toFixed(6)},${pt[0].toFixed(6)},0</coordinates></Point></Placemark>`
+        );
+        coords.push(`${pt[1].toFixed(6)},${pt[0].toFixed(6)},0`);
+      });
+      if (coords.length >= 2) {
+        pms.push(
+          `    <Placemark><name>${xmlEsc("D" + (di + 1) + " 路线")}</name><LineString><coordinates>${coords.join(" ")}</coordinates></LineString></Placemark>`
+        );
+      }
+    });
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2">\n  <Document>\n    <name>${xmlEsc(t.title || "旅程")}</name>\n${pms.join("\n")}\n  </Document>\n</kml>`;
+  }
+
   global.TravelExport = {
     tripToMarkdown,
     tripToShareHtml,
     tripToEditorialHtml,
     tripToIcs,
+    tripToGpx,
+    tripToKml,
+    bundleToBackupJson,
     downloadText,
   };
 })(typeof window !== "undefined" ? window : globalThis);

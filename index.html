@@ -38,7 +38,8 @@
         <!-- 底部固定操作区（flex-shrink: 0，不随列表滚动） -->
         <div class="sidebar-foot">
           <button type="button" class="btn btn-ghost btn-sm" id="btn-export-all">导出</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="btn-import">导入</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-import">JSON</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-guide-import" title="识别攻略链接/图片/PDF/表格，一键导入行程">攻略导入</button>
           <button type="button" class="btn btn-ghost btn-sm theme-toggle" id="btn-theme" title="切换浅色 / 曜石黑">◐</button>
           <input type="file" id="import-file" accept="application/json,.json" hidden />
         </div>
@@ -62,6 +63,11 @@
             <input id="inspire-prompt" placeholder="例：东京→京都 5 天环线自驾 / 有海能发呆预算 1500" autocomplete="off" />
             <button type="button" class="btn btn-primary btn-sm" id="btn-inspire">扭一下</button>
           </div>
+          <p class="inspire-guide-hint">
+            已有别人的攻略？
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-guide-import-inspire">✦ 识别并导入</button>
+            <span class="muted">链接 · 图片 · PDF · 表格 · 粘贴文本</span>
+          </p>
 
           <div class="chip-row" id="mood-chips">
             <button type="button" class="chip active" data-style="balanced">均衡</button>
@@ -82,13 +88,17 @@
         <header class="workspace-top">
           <input class="trip-title-input" id="trip-title" placeholder="给这段旅程起个名字" />
           <div class="trip-header-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-collab-sync" title="账号登录、云端同步、邀请协作与操作历史">☁️ <span id="sync-status-badge">协同/同步</span></button>
+            <button type="button" class="btn btn-ghost" id="btn-city-intel" title="可复用城市攻略情报库（美食/避坑/门票/雨备）">攻略库</button>
+            <button type="button" class="btn btn-ghost" id="btn-ai-settings" title="主流大模型配置与免Key ChatGPT Prompt闭环">AI模型</button>
             <button type="button" class="btn btn-ghost" id="btn-undo" title="撤销上一步结构修改">撤销</button>
             <button type="button" class="btn btn-ghost" id="btn-dup-trip">复制行程</button>
             <button type="button" class="btn btn-primary" id="btn-regen">重抽日程</button>
             <button type="button" class="btn btn-ghost" id="btn-print">打印</button>
+            <button type="button" class="btn btn-ghost" id="btn-guide-import-top" title="识别攻略并导入行程">攻略导入</button>
             <button type="button" class="btn btn-ghost" id="btn-export-one">JSON</button>
             <button type="button" class="btn btn-ghost" id="btn-export-md">Markdown</button>
-            <button type="button" class="btn btn-ghost" id="btn-export-html">分享页</button>
+            <button type="button" class="btn btn-ghost" id="btn-export-html" title="导出手机端断网可用的单文件离线路书">离线路书</button>
             <button type="button" class="btn btn-ghost" id="btn-export-editorial">摄影志</button>
             <button type="button" class="btn btn-ghost" id="btn-export-ics" title="导出日历 ICS，可导入系统日历">日历</button>
             <button type="button" class="btn btn-ghost" id="btn-copy-share">复制摘要</button>
@@ -143,21 +153,44 @@
                 <div id="dest-path-preview" class="hidden" aria-hidden="true"></div>
                 <div id="dest-pick-grid" class="hidden" aria-hidden="true"></div>
 
-                <!-- 灵感推荐（克制两行 pills） -->
+                <!-- 灵感推荐：城市搜索 + 动态 Pills（摄影师推荐 / 周边快捷） -->
                 <div class="inspire-pills" id="inspire-pills">
-                  <div class="inspire-pills-row">
-                    <span class="inspire-pills-lab">✨ 摄影师推荐</span>
-                    <button type="button" class="inspire-pill" data-route="四川·成都 → 四川·成都·都江堰 → 云南·丽江">川西光影</button>
-                    <button type="button" class="inspire-pill" data-route="新疆·乌鲁木齐">新疆夏牧场</button>
-                    <button type="button" class="inspire-pill" data-route="日本·京都 → 日本·大阪">京都枫叶</button>
+                  <div class="city-pick-bar" id="city-pick-bar">
+                    <div class="city-pick-head">
+                      <span class="city-pick-label">🌍 选择 / 搜索城市</span>
+                      <span class="city-pick-current"
+                        >当前：<strong id="inspire-city-current">未选择</strong></span
+                      >
+                    </div>
+                    <div class="city-pick-shell">
+                      <input
+                        type="search"
+                        id="inspire-city-search"
+                        class="city-pick-input"
+                        placeholder="输入城市、省·市、县区… 如 杭州 / 金华·义乌 / 京都"
+                        autocomplete="off"
+                        spellcheck="false"
+                      />
+                      <button type="button" class="city-pick-clear" id="btn-inspire-city-clear" title="清除" aria-label="清除城市">
+                        ×
+                      </button>
+                      <div
+                        id="inspire-city-dropdown"
+                        class="city-pick-dropdown hidden"
+                        role="listbox"
+                        aria-label="城市搜索结果"
+                      ></div>
+                    </div>
+                    <p class="city-pick-hint">支持目录内省/市/县区；也可直接回车采用自定义全球地名</p>
                   </div>
-                  <div class="inspire-pills-row">
+
+                  <div class="inspire-pills-row inspire-pills-row--dynamic">
+                    <span class="inspire-pills-lab">✨ 摄影师推荐</span>
+                    <div id="photographer-pills" class="inspire-pills-mount" aria-live="polite"></div>
+                  </div>
+                  <div class="inspire-pills-row inspire-pills-row--dynamic">
                     <span class="inspire-pills-lab">🚄 周边快捷</span>
-                    <button type="button" class="inspire-pill" data-city="浙江·杭州">杭州</button>
-                    <button type="button" class="inspire-pill" data-city="江苏·苏州">苏州</button>
-                    <button type="button" class="inspire-pill" data-city="江苏·南京">南京</button>
-                    <button type="button" class="inspire-pill" data-city="浙江·金华">金华</button>
-                    <button type="button" class="inspire-pill" data-city="浙江·金华·义乌">义乌</button>
+                    <div id="nearby-pills" class="inspire-pills-mount" aria-live="polite"></div>
                   </div>
                 </div>
 
@@ -198,6 +231,35 @@
 
           <div class="workspace-panels">
         <div class="panel active" id="panel-overview">
+          <!-- 天青柔光玻璃 Bento 小组件组（参考视觉语言） -->
+          <div class="bento-grid" id="bento-overview-grid">
+            <div class="bento-card bento-calendar-card">
+              <div class="bento-cal-ym" id="bento-cal-ym">2026 / 12</div>
+              <div class="bento-cal-num" id="bento-cal-day">1</div>
+              <div class="bento-cal-pill" id="bento-cal-next">准备出发 · 填写目的地与日程</div>
+            </div>
+            <div class="bento-card bento-dial-card">
+              <div class="bento-dial-face" id="bento-sun-dial" aria-label="SunCalc 光影表盘">
+                <span class="dial-mark dial-n">12</span>
+                <span class="dial-mark dial-e">3</span>
+                <span class="dial-mark dial-s">6</span>
+                <span class="dial-mark dial-w">9</span>
+                <span class="dial-hand-sun" id="bento-dial-hand"></span>
+                <span class="dial-center-city" id="bento-dial-city">光影</span>
+              </div>
+              <div class="bento-dial-meta" id="bento-dial-meta">日出 / 黄金 / 蓝调时刻</div>
+            </div>
+            <div class="bento-card bento-sliders-card">
+              <div class="bento-slider-col" title="预算已付比例">
+                <div class="bento-slider-track"><div class="bento-slider-fill" id="bento-bar-paid" style="height:35%"></div></div>
+                <div class="bento-slider-cap">💰</div>
+              </div>
+              <div class="bento-slider-col" title="行前打包完成度">
+                <div class="bento-slider-track"><div class="bento-slider-fill" id="bento-bar-pack" style="height:45%"></div></div>
+                <div class="bento-slider-cap">🎒</div>
+              </div>
+            </div>
+          </div>
           <div class="stat-grid">
             <div class="stat-card">
               <span class="stat-label">Days</span>
@@ -283,21 +345,28 @@
         </div>
 
         <div class="panel" id="panel-days">
-          <div class="panel-toolbar">
+          <!-- 日程画布操作栏：下滑吸顶 -->
+          <div class="panel-toolbar days-action-bar" id="days-action-bar">
             <button type="button" class="btn btn-primary btn-sm" id="btn-add-day">＋ 一天</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-gen-days">按日期铺开</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-optimize-all">优化全部日路线</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-refresh-map">刷新路线</button>
-            <label class="hint-text" style="margin:0;display:inline-flex;align-items:center;gap:6px">
+            <label class="hint-text days-action-label">
               地图显示
               <select id="map-focus-day" class="map-pick-day" title="地图只显示某日或全部" aria-label="地图按日筛选">
                 <option value="all">全部日</option>
               </select>
             </label>
-            <label class="hint-text" style="margin:0;display:inline-flex;align-items:center;gap:6px">
+            <label class="hint-text days-action-label">
               <input type="checkbox" id="chk-caution" /> 示意安全圈
             </label>
-            <span class="hint-text" style="margin:0" id="route-km-hint">⋮⋮ 跨天拖拽 · 同日可一键优化顺序</span>
+            <label class="hint-text days-action-label">
+              <input type="checkbox" id="chk-photo-only" /> 仅看机位
+            </label>
+            <label class="hint-text days-action-label">
+              <input type="checkbox" id="chk-photo-rays" checked /> 太阳光影线
+            </label>
+            <span class="hint-text days-action-hint" id="route-km-hint">⋮⋮ 跨天拖拽 · 同日可一键优化顺序</span>
           </div>
           <div class="canvas-split">
             <div class="map-pane glass-pane" id="map-pane">
@@ -312,15 +381,16 @@
                 </div>
               </div>
               <div class="map-search-bar">
-                <input type="search" id="map-search-input" class="map-search-input" placeholder="在地图中搜：西湖 / 雷峰塔 / 外滩…" autocomplete="off" enterkeyhint="search" />
+                <input type="search" id="map-search-input" class="map-search-input" placeholder="搜景点/地点：西湖 / 雷峰塔 / 浅草寺（免 Key 可用）…" autocomplete="off" enterkeyhint="search" />
                 <button type="button" class="btn btn-ghost btn-sm" id="map-search-go">搜索</button>
                 <button type="button" class="btn btn-primary btn-sm" id="map-search-add" title="将当前选中的搜索结果加入所选日">加入当日</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="map-amap-key" title="可选配置高德 JS API Key 增强国内 POI">高德Key</button>
               </div>
               <div id="map-search-results" class="map-search-results" hidden></div>
               <div id="trip-map" class="trip-map" role="img" aria-label="行程地图，可搜索地点与选点"></div>
               <div id="day-km-list" class="day-km-list"></div>
               <p class="map-footnote" id="map-footnote">
-                搜索景点或勾选「选点」加点。钉点默认锁定，仅「选点」模式下可拖动；平时用列表删除/再添加。右上角可切换中文底图。
+                默认免 Key 使用开源地图（支持全球搜点与点击选点）；配置高德 Key 可增强国内高精度 POI。未匹配地点将标记为待定位。
               </p>
             </div>
             <div class="timeline-pane">
@@ -545,6 +615,7 @@
         <div>城市排序</div><div>拖拽芯片调站序；× 只删本站不删其它同名站；重抽按站序分天</div>
         <div>按日天气</div><div>概览天气按日程日+当日城市显示；点城市标签可筛选</div>
         <div>一句话多城</div><div>例：东京→京都→大阪 5天环线 · 或 成都,重庆 周末</div>
+        <div>攻略导入</div><div>侧栏 / 顶栏「攻略导入」：粘贴链接或文本、上传图片 PDF 表格，识别后一键生成行程（可选 AI Key 增强识图）</div>
       </div>
       <div class="modal-actions">
         <button type="button" class="btn btn-primary" id="help-close">知道了</button>
@@ -621,23 +692,126 @@
     </div>
   </div>
 
+  <!-- 攻略识别导入 -->
+  <div class="modal-mask hidden" id="guide-import-mask">
+    <div class="modal modal-guide-import" role="dialog" aria-labelledby="guide-import-title">
+      <h2 id="guide-import-title">✦ 攻略识别导入</h2>
+      <p class="modal-desc">支持<strong>链接</strong>、<strong>粘贴文本</strong>、<strong>图片</strong>、<strong>PDF</strong>、<strong>Markdown/CSV 表格</strong>。本地规则先解析；配置 AI Key 可增强乱序文本与识图。</p>
+
+      <div class="guide-tabs" role="tablist">
+        <button type="button" class="guide-tab active" data-guide-tab="url">链接</button>
+        <button type="button" class="guide-tab" data-guide-tab="text">粘贴文本</button>
+        <button type="button" class="guide-tab" data-guide-tab="file">文件 / 图片</button>
+      </div>
+
+      <div class="guide-pane" id="guide-pane-url" data-guide-pane="url">
+        <label class="guide-field">
+          攻略链接
+          <input type="url" id="guide-url" placeholder="https://… 小红书/博客/公众号等（部分站点需粘贴正文）" autocomplete="off" />
+        </label>
+      </div>
+
+      <div class="guide-pane hidden" id="guide-pane-text" data-guide-pane="text">
+        <label class="guide-field">
+          粘贴攻略全文
+          <textarea id="guide-text" rows="8" placeholder="例：&#10;Day1 东京&#10;09:00 浅草寺 — 早到避开人潮&#10;12:00 筑地外卖&#10;下午 秋叶原&#10;&#10;Day2 京都&#10;…"></textarea>
+        </label>
+      </div>
+
+      <div class="guide-pane hidden" id="guide-pane-file" data-guide-pane="file">
+        <label class="guide-drop" id="guide-drop">
+          <input type="file" id="guide-file" accept="image/*,.pdf,.csv,.tsv,.md,.txt,.json,text/plain,text/csv,application/pdf,application/json" hidden />
+          <span class="guide-drop-icon" aria-hidden="true">⬆</span>
+          <span class="guide-drop-title">拖拽或点击选择文件</span>
+          <span class="guide-drop-hint">图片 · PDF · CSV/TSV · MD/TXT · JSON</span>
+          <span class="guide-file-name muted" id="guide-file-name">未选择文件</span>
+        </label>
+      </div>
+
+      <div class="guide-options">
+        <label class="guide-check">
+          <input type="checkbox" id="guide-use-ai" />
+          AI 增强（乱序文本 / 识图更准，需 Key）
+        </label>
+        <label class="guide-field guide-key-field">
+          SpaceXAI / xAI Key（仅存本机）
+          <input type="password" id="guide-ai-key" placeholder="xai-… 可选" autocomplete="off" />
+        </label>
+      </div>
+
+      <div class="guide-status muted" id="guide-status" aria-live="polite"></div>
+      <div class="guide-preview" id="guide-preview">
+        <p class="hint-text">识别后将在此预览日程，确认再导入。</p>
+      </div>
+
+      <div class="modal-actions guide-actions">
+        <button type="button" class="btn btn-ghost" id="guide-cancel">取消</button>
+        <button type="button" class="btn btn-ghost" id="guide-recognize">识别预览</button>
+        <button type="button" class="btn btn-primary" id="guide-import-ok" disabled>一键导入行程</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast hidden" id="toast"></div>
   <div class="offline-pill" id="offline-pill">离线可用 · 已缓存壳</div>
+
+  <!-- 手机端 (<768px) 纯底部 Tab 分页栏 -->
+  <nav class="mobile-bottom-tabs" id="mobile-bottom-tabs" aria-label="手机端底部导航">
+    <button type="button" class="m-tab active" data-mob-tab="days"><span>🗓️</span><em>日程</em></button>
+    <button type="button" class="m-tab" data-mob-tab="map"><span>🗺️</span><em>地图</em></button>
+    <button type="button" class="m-tab" data-mob-tab="intel"><span>📚</span><em>攻略库</em></button>
+    <button type="button" class="m-tab" data-mob-tab="budget"><span>💰</span><em>预算</em></button>
+    <button type="button" class="m-tab" data-mob-tab="overview"><span>✨</span><em>概览</em></button>
+  </nav>
   <div id="lottie-overlay" class="lottie-overlay hidden"></div>
   <div id="lottie-orb-slot" class="lottie-orb-slot" aria-hidden="true"></div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <!-- 可选高德 JS API Key / 安全密钥配置 -->
+  <script src="js/amap-config.js"></script>
   <script src="js/city-catalog.js"></script>
   <script src="js/generator.js"></script>
-  <script src="js/map.js"></script>
   <script src="js/geo-utils.js"></script>
+  <script src="js/map.js"></script>
   <script src="js/pack-smart.js"></script>
   <script src="js/astro.js"></script>
   <script src="js/gear.js"></script>
   <script src="js/photo-extra.js"></script>
   <script src="js/lottie-fx.js"></script>
   <script src="js/export.js"></script>
+  <script src="js/guide-import.js"></script>
+  <script src="js/modules/photo-spot.js"></script>
+  <script src="js/modules/sync-client.js"></script>
+  <script src="js/modules/intel-ui.js"></script>
   <script src="js/app.js"></script>
+  <script>
+    (function () {
+      var nav = document.getElementById("mobile-bottom-tabs");
+      if (!nav) return;
+      nav.addEventListener("click", function (ev) {
+        var btn = ev.target.closest("[data-mob-tab]");
+        if (!btn) return;
+        var mode = btn.getAttribute("data-mob-tab");
+        nav.querySelectorAll(".m-tab").forEach(function (x) { x.classList.toggle("active", x === btn); });
+        document.body.classList.remove("mob-view-map", "mob-view-days");
+        if (mode === "intel") {
+          var intelBtn = document.getElementById("btn-city-intel");
+          if (intelBtn) intelBtn.click();
+          return;
+        }
+        if (mode === "map") {
+          var daysTab = document.querySelector('#tabs .tab[data-tab="days"]');
+          if (daysTab) daysTab.click();
+          document.body.classList.add("mob-view-map");
+          if (window.TravelMap && TravelMap.invalidate) setTimeout(function () { TravelMap.invalidate(); }, 80);
+          return;
+        }
+        if (mode === "days") document.body.classList.add("mob-view-days");
+        var targetTab = document.querySelector('#tabs .tab[data-tab="' + mode + '"]');
+        if (targetTab) targetTab.click();
+      });
+    })();
+  </script>
 </body>
 </html>
