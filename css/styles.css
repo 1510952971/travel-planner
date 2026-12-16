@@ -21,6 +21,8 @@
   --muted: #475569;
   --border: rgba(255, 255, 255, 0.86);
   --border-hi: rgba(59, 130, 246, 0.35);
+  --input-bg: rgba(255, 255, 255, 0.82);
+  --input-border: rgba(148, 163, 184, 0.44);
   --shadow: 0 12px 36px rgba(30, 64, 175, 0.1), 0 1px 0 rgba(255, 255, 255, 0.9) inset;
   --shadow-float: 0 22px 54px rgba(30, 64, 175, 0.16);
   --glass: blur(22px) saturate(1.45);
@@ -45,6 +47,8 @@
   --muted: #94a3b8;
   --border: rgba(148, 163, 184, 0.18);
   --border-hi: rgba(96, 165, 250, 0.38);
+  --input-bg: rgba(15, 23, 42, 0.62);
+  --input-border: rgba(148, 163, 184, 0.3);
   --shadow: 0 14px 44px rgba(0, 0, 0, 0.48), 0 1px 0 rgba(255, 255, 255, 0.08) inset;
   --shadow-float: 0 24px 60px rgba(0, 0, 0, 0.58);
   --primary-text: #93c5fd;
@@ -2294,8 +2298,8 @@ html.photo-mode .gacha-card::before {
 
 .config-meta-grid input,
 .config-meta-grid select {
-  background: var(--bg-soft);
-  border: 1px solid var(--border);
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
   border-radius: 10px;
   padding: 7px 10px;
   text-transform: none;
@@ -2304,6 +2308,7 @@ html.photo-mode .gacha-card::before {
   font-size: 0.86rem;
   min-width: 0;
   width: 100%;
+  color: var(--text);
 }
 
 .config-meta-grid input:focus,
@@ -2730,7 +2735,7 @@ textarea:focus,
   flex-shrink: 0;
 }
 
-/* Tabs — 与顶栏同组吸顶（顶栏 ~52px，tabs 贴其下） */
+/* Tabs — 正常文档流，避免吸顶留出顶部缝隙导致日程卡穿帮 */
 .tabs {
   flex: 0 0 auto;
   display: flex;
@@ -2747,9 +2752,7 @@ textarea:focus,
   overflow-y: hidden;
   box-shadow: var(--shadow);
   scrollbar-width: thin;
-  position: sticky;
-  top: 52px;
-  z-index: 40;
+  position: static;
 }
 
 .tab {
@@ -2925,10 +2928,7 @@ textarea {
  */
 #panel-days .days-action-bar,
 .days-action-bar {
-  position: sticky;
-  /* 贴在 tabs 下方（tabs 高度约 44–52px + 间距） */
-  top: 100px;
-  z-index: 38;
+  position: static;
   margin: 0 0 10px;
   padding: 10px 12px;
   border-radius: 14px;
@@ -2936,7 +2936,7 @@ textarea {
   background: var(--bg-elev);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
   transition: box-shadow 0.2s ease, border-color 0.2s ease;
 }
 
@@ -2998,13 +2998,13 @@ textarea {
   box-shadow: var(--shadow);
   overflow: hidden;
   position: sticky;
-  top: 100px; /* 标题 + Tab 吸顶下方 */
+  top: 14px;
   display: flex;
   flex-direction: column;
   min-height: 0;
   /* 地图卡片加高 */
-  height: min(72vh, 680px);
-  max-height: min(72vh, 680px);
+  height: min(76vh, 720px);
+  max-height: min(76vh, 720px);
   z-index: 1;
 }
 
@@ -3570,6 +3570,7 @@ textarea {
   gap: 10px;
   padding: 14px 16px;
   background: var(--bg-soft);
+  border-radius: var(--radius);
   border-bottom: 1px solid transparent;
   cursor: pointer;
   user-select: none;
@@ -3579,6 +3580,7 @@ textarea {
 }
 
 .day-card.is-open .day-head {
+  border-radius: var(--radius) var(--radius) 0 0;
   border-bottom-color: var(--border);
 }
 

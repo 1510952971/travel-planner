@@ -44,10 +44,19 @@
   box-sizing: border-box;
   padding: 8px 12px;
   border-radius: 12px;
-  border: 1px solid var(--border-hi);
-  background: var(--bg-soft);
+  border: 1px solid var(--input-border, var(--border-hi));
+  background: var(--input-bg, var(--bg-soft));
   color: var(--text);
   font-size: 0.9rem;
+}
+
+/* 浅色模式下统一增强日程、搜索、记账、备忘等输入框边框可见度 */
+.main input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(.trip-title-input):not(.route-ai-input),
+.main select,
+.main textarea,
+.sidebar input[type="search"] {
+  border-color: var(--input-border, rgba(148, 163, 184, 0.44));
+  background: var(--input-bg, rgba(255, 255, 255, 0.82));
 }
 .settings-form-grid select,
 .ai-cfg-grid select,
