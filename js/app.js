@@ -1635,6 +1635,7 @@
   }
 
   function save() {
+    if (isSwitchingAccount) return;
     try {
       const key = activeStorageKey();
       const payload = {
@@ -1661,6 +1662,7 @@
     if (!targetAcc) return false;
 
     isSwitchingAccount = true;
+    const curAccId = pageAccountId || TravelLocalStore.getActiveAccountId();
     try {
       if (targetAcc.pinHash) {
         const pin = window.prompt(`请输入「${targetAcc.displayName}」的本地解锁 PIN 码：`, "");
@@ -1684,36 +1686,49 @@
         gearList,
       });
       if (!flushRes || !flushRes.ok) {
+        if (window.TravelSyncClient && TravelSyncClient.resumeSyncAfterSwitch) {
+          TravelSyncClient.resumeSyncAfterSwitch(curAccId);
+        }
         toast("当前账号保存失败，已中止切换以防数据丢失");
         return false;
       }
 
-      accountEpoch++;
-      const myEpoch = accountEpoch;
+      const targetKey = targetAcc.storageKey || STORAGE_KEY;
+      let preloadedIdb = null;
+      const myEpoch = accountEpoch + 1;
+      const loadRes = await TravelLocalStore.initAndLoad(
+        targetKey,
+        (idbData) => {
+          preloadedIdb = idbData;
+        },
+        { isCurrent: () => true }
+      );
+      const hasSyncCopy = !!TravelLocalStore.loadAccountSync(targetKey);
+      if (loadRes && loadRes.source === "idb-unavailable" && !hasSyncCopy) {
+        if (window.TravelSyncClient && TravelSyncClient.resumeSyncAfterSwitch) {
+          TravelSyncClient.resumeSyncAfterSwitch(curAccId);
+        }
+        toast("目标账号本地存储读取失败，已保留当前账号");
+        return false;
+      }
+
+      accountEpoch = myEpoch;
       TravelLocalStore.setActiveAccountId(targetAccountId);
       pageAccountId = targetAcc.id;
-      pageStorageKey = targetAcc.storageKey || STORAGE_KEY;
+      pageStorageKey = targetKey;
       state.openDays = {};
       undoStack.length = 0;
       load();
+      if (preloadedIdb) {
+        if (Array.isArray(preloadedIdb.trips)) {
+          state.trips = preloadedIdb.trips.map((t) => normalizeTrip(t));
+          state.activeId = preloadedIdb.activeId || (state.trips[0] && state.trips[0].id) || null;
+        }
+        if (preloadedIdb.rates) state.rates = Object.assign({ USD: 7.2, EUR: 7.8, JPY: 0.048, HKD: 0.92 }, preloadedIdb.rates);
+        if (Array.isArray(preloadedIdb.gearList) && preloadedIdb.gearList.length) gearList = preloadedIdb.gearList;
+      }
       renderAll();
 
-      const newKey = activeStorageKey();
-      await TravelLocalStore.initAndLoad(
-        newKey,
-        (idbData) => {
-          if (myEpoch !== accountEpoch) return;
-          if (Array.isArray(idbData.trips)) {
-            state.trips = idbData.trips.map((t) => normalizeTrip(t));
-            state.activeId = idbData.activeId || (state.trips[0] && state.trips[0].id) || null;
-          }
-          if (idbData.rates) state.rates = Object.assign({ USD: 7.2, EUR: 7.8, JPY: 0.048, HKD: 0.92 }, idbData.rates);
-          if (Array.isArray(idbData.gearList) && idbData.gearList.length) gearList = idbData.gearList;
-          renderAll();
-        },
-        { isCurrent: () => myEpoch === accountEpoch }
-      );
-      if (myEpoch !== accountEpoch) return false;
       if (window.TravelSyncClient && TravelSyncClient.resumeSyncAfterSwitch) {
         TravelSyncClient.resumeSyncAfterSwitch(targetAcc.id);
       }

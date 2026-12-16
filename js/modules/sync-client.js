@@ -30,6 +30,7 @@
   let onlineUsers = [];
   let syncTimer = null;
   let syncEpoch = 0;
+  let syncPaused = false;
   let pinnedAccId = null;
   let hooksRef = {};
 
@@ -304,13 +305,15 @@
   }
 
   function queueTripSync(trip) {
-    if (!trip || !trip.id || !isLoggedIn()) return;
+    if (syncPaused || !trip || !trip.id || !isLoggedIn()) return;
     const accId = activeAccId();
     const u = getUser(accId);
     const userId = u ? String(u.id || u.username || "") : "";
     const cfg = getBackendConfig(accId);
     const origin = getEffectiveOriginKey(cfg) || getSessionOrigin(accId);
-    const outbox = loadOutbox(accId).filter((x) => !(x.tripId === trip.id && (x.origin || origin) === origin));
+    const outbox = loadOutbox(accId).filter(
+      (x) => !(x.tripId === trip.id && (x.origin || origin) === origin && (x.userId || "") === userId)
+    );
     outbox.push({
       tripId: trip.id,
       origin,
@@ -385,6 +388,7 @@
   }
 
   async function flushOutbox() {
+    if (syncPaused) return { flushed: 0 };
     const reqEpoch = syncEpoch;
     const reqAccId = activeAccId();
     if (!isLoggedIn(reqAccId) || !navigator.onLine || !hasBackendOrigin()) return { flushed: 0 };
@@ -393,25 +397,32 @@
     if (!currentOrigin) return { flushed: 0 };
     const curUser = getUser(reqAccId);
     const currentUserId = curUser ? String(curUser.id || curUser.username || "") : "";
+    if (!currentUserId) return { flushed: 0 };
     const snapshot = loadOutbox(reqAccId)
       .filter((x) => {
         const originMatch = x.origin === currentOrigin || (!x.origin && !cfg.customUrl && cfg.sameOriginHttp);
-        const userMatch = !x.userId || !currentUserId || x.userId === currentUserId;
+        const userMatch = !!x.userId && x.userId === currentUserId;
         return originMatch && userMatch;
       })
       .map((x) => (x.origin ? x : Object.assign({}, x, { origin: currentOrigin })));
     if (!snapshot.length) return { flushed: 0 };
     let flushed = 0;
     for (const item of snapshot) {
-      if (reqEpoch !== syncEpoch || reqAccId !== activeAccId()) break;
+      if (syncPaused || reqEpoch !== syncEpoch || reqAccId !== activeAccId()) break;
       if (getEffectiveOriginKey(getBackendConfig(reqAccId)) !== item.origin) break;
       try {
         const r = await syncSingleTrip(item);
-        if (reqEpoch !== syncEpoch || reqAccId !== activeAccId()) break;
+        if (syncPaused || reqEpoch !== syncEpoch || reqAccId !== activeAccId()) break;
         if (r.ok) {
           flushed++;
           const cur = loadOutbox(reqAccId).filter(
-            (x) => !(x.tripId === item.tripId && (x.origin || currentOrigin) === item.origin && x.at <= item.at)
+            (x) =>
+              !(
+                x.tripId === item.tripId &&
+                (x.origin || currentOrigin) === item.origin &&
+                (x.userId || "") === (item.userId || "") &&
+                x.at <= item.at
+              )
           );
           saveOutbox(cur, reqAccId);
         }
@@ -422,6 +433,7 @@
   }
 
   async function pullCloudTrips() {
+    if (syncPaused) return [];
     const reqEpoch = syncEpoch;
     const reqAccId = activeAccId();
     if (!isLoggedIn() || !hasBackendOrigin()) return [];
@@ -439,6 +451,7 @@
   let wsReconnectTimer = null;
 
   function connectTripWs(tripId) {
+    if (syncPaused) return;
     wsDesiredTripId = tripId || null;
     const cfg = getBackendConfig();
     if (!tripId || !isLoggedIn() || !cfg.enabled) {
@@ -553,6 +566,7 @@
   }
 
   function pauseSyncForSwitch() {
+    syncPaused = true;
     syncEpoch++;
     if (syncTimer) {
       clearTimeout(syncTimer);
@@ -562,6 +576,7 @@
   }
 
   function resumeSyncAfterSwitch(nextAccId) {
+    syncPaused = false;
     if (nextAccId) pinnedAccId = nextAccId;
     else if (global.TravelLocalStore && global.TravelLocalStore.getActiveAccountId) {
       pinnedAccId = global.TravelLocalStore.getActiveAccountId() || "default";
