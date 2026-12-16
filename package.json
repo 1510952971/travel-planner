@@ -6,13 +6,16 @@
   "scripts": {
     "web:prepare": "python scripts/prepare_mobile_web.py",
     "cap:sync": "npm run web:prepare && npx cap sync android",
-    "cap:open:android": "npx cap open android"
+    "cap:open:android": "npx cap open android",
+    "tauri:dev": "npx tauri dev",
+    "tauri:build": "npx tauri build"
   },
   "dependencies": {
     "@capacitor/core": "^7.0.0"
   },
   "devDependencies": {
     "@capacitor/android": "^7.0.0",
-    "@capacitor/cli": "^7.0.0"
+    "@capacitor/cli": "^7.0.0",
+    "@tauri-apps/cli": "^2.13.1"
   }
 }

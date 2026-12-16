@@ -77,6 +77,13 @@
   function isCapacitorNative() {
     if (typeof window === "undefined") return false;
     if (window.__FLUID_DESKTOP_OFFLINE__) return true;
+    if (
+      window.__TAURI_INTERNALS__ ||
+      window.__TAURI__ ||
+      /(^|\.)tauri\.localhost$/i.test((window.location && window.location.hostname) || "")
+    ) {
+      return true;
+    }
     const cap = window.Capacitor;
     if (cap) {
       if (typeof cap.isNativePlatform === "function") {

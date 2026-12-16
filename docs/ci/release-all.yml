@@ -21,26 +21,39 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Install Python dependencies
-        run: python -m pip install --upgrade pip && pip install -r requirements.txt
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
 
-      - name: Build Windows PC executable & smoke-test
-        run: python scripts/build_pc.py
+      - name: Install frontend/Tauri dependencies
+        run: npm ci
 
-      - name: Package Windows PC ZIP
+      - name: Build Tauri Windows Installer (Setup.exe & MSI)
+        run: npm run tauri:build
+
+      - name: Verify both NSIS Setup.exe and MSI were produced
         shell: pwsh
-        run: Compress-Archive -Path dist/FluidTravel/* -DestinationPath FluidTravel-windows-x64.zip -Force
+        run: |
+          if (-not (Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe)) { throw "Missing NSIS .exe" }
+          if (-not (Get-ChildItem src-tauri/target/release/bundle/msi/*.msi)) { throw "Missing MSI .msi" }
 
-      - name: Upload Windows PC artifact
+      - name: Upload Windows PC Installer artifacts
         uses: actions/upload-artifact@v4
         with:
           name: FluidTravel-windows-x64
-          path: FluidTravel-windows-x64.zip
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/msi/*.msi
 
   build-android-apk:
     runs-on: ubuntu-latest

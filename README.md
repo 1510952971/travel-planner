@@ -10,10 +10,15 @@
 
 ## 快速启动（PC 桌面软件 / 网页 / Docker）
 
-### 1. Windows PC 桌面软件版（已内置原生 WebView2 窗口）
+### 1. Windows PC 桌面端软件（Tauri 2.x 原生安装版 · 推荐）
 
-- **直接运行桌面程序**：双击 [dist/FluidTravel/FluidTravel.exe](dist/FluidTravel/FluidTravel.exe) 或根目录 **`start.bat`**（自动优先拉起桌面程序，无黑框命令行，关闭窗口即自动退出内置服务；数据存放在 `%LOCALAPPDATA%\FluidTravel\data`，如需便携放同目录建 `.portable` 空文件即可）。
-- **重新打包 EXE**：运行 **`scripts\build-pc.bat`**（或 `python scripts/build_pc.py`）。
+- **标准 Windows 安装向导**：运行本地构建或下载 `src-tauri/target/release/bundle/nsis/FluidTravel_2.0.0_x64-setup.exe`（约 2.19 MB）或 `bundle/msi/FluidTravel_2.0.0_x64_en-US.msi`（约 3.11 MB），安装后自动创建桌面快捷方式与开始菜单入口，基于原生 Rust + WebView2 秒开，数据通过 IndexedDB 离线保存在本机。
+- **本地重新编译安装包**（需 Rust、Node.js 与 VS C++ Build Tools）：
+  ```bash
+  npm ci
+  npm run tauri:build
+  ```
+- **备选 Python PyInstaller 版（含内嵌服务）**：如需无需 Rust 的本地目录版，可运行 **`scripts\build-pc.bat`** 生成 `dist/FluidTravel/FluidTravel.exe`（或直接运行 `start.bat`；其数据目录在 `%LOCALAPPDATA%\FluidTravel\data`，放 `.portable` 空文件可切便携目录）。
 
 ### 2. 网页端 / PWA 手机桌面安装版（iOS & Android 通用）
 

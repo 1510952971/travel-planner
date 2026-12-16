@@ -18,3 +18,4 @@ android/
 dist/
 build/
 .github/
+src-tauri/

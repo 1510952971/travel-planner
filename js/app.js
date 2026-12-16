@@ -6658,6 +6658,9 @@
     window.addEventListener("online", syncOnlinePill);
     window.addEventListener("offline", syncOnlinePill);
     const isCapShell = !!(
+      window.__TAURI_INTERNALS__ ||
+      window.__TAURI__ ||
+      /(^|\.)tauri\.localhost$/i.test((window.location && window.location.hostname) || "") ||
       (window.Capacitor &&
         ((typeof window.Capacitor.isNativePlatform === "function" && window.Capacitor.isNativePlatform()) ||
           (window.Capacitor.platform && window.Capacitor.platform !== "web"))) ||

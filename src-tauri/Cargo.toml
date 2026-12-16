@@ -1,0 +1,16 @@
+[package]
+name = "fluid-travel"
+version = "2.0.0"
+description = "旅途 · Fluid Travel 本地优先旅行规划与摄影机位工作台"
+authors = ["Fluid Travel"]
+edition = "2021"
+
+[lib]
+name = "fluid_travel_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
