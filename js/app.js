@@ -1980,6 +1980,18 @@
     if (mobTitle) {
       mobTitle.textContent = (cur && cur.title) || "旅途 · Fluid Travel";
     }
+    if (has) {
+      try {
+        const autoCollapseOn = localStorage.getItem("travel_auto_collapse_config_v1") !== "0";
+        const explicitOpen = localStorage.getItem(CONFIG_COLLAPSE_KEY) === "0";
+        const hasRouteOrActs =
+          (cur.destinations && cur.destinations.length > 0) ||
+          (cur.days && cur.days.some((d) => d.activities && d.activities.length > 0));
+        if (autoCollapseOn && !explicitOpen && hasRouteOrActs) {
+          setConfigCollapsed(true);
+        }
+      } catch (_) {}
+    }
   }
 
   function switchTab(name) {
@@ -6355,19 +6367,94 @@
         },
       });
     });
+    const settingsHooks = {
+      toast,
+      activeTrip,
+      onAppearanceChanged: ({ autoCollapse }) => {
+        if (autoCollapse) {
+          const cur = activeTrip();
+          if (cur && ((cur.destinations && cur.destinations.length) || (cur.days && cur.days.some((d) => d.activities && d.activities.length)))) {
+            setConfigCollapsed(true);
+          }
+        }
+      },
+      onMapKeyChanged: (nextKey) => {
+        try {
+          localStorage.removeItem("travel_geo_cache_amap_v1");
+          localStorage.removeItem("travel_geo_cache_v4");
+          localStorage.removeItem("travel_geo_cache_v3");
+        } catch (_) {}
+        if (window.TravelMap) {
+          if (nextKey && TravelMap.ensureAmapSdk) {
+            TravelMap.ensureAmapSdk()
+              .then(() => {
+                TravelMap.ensureMap && TravelMap.ensureMap();
+                scheduleMapRefresh(true);
+              })
+              .catch(() => {});
+          } else {
+            TravelMap.ensureMap && TravelMap.ensureMap();
+            scheduleMapRefresh(true);
+          }
+        }
+      },
+      onDraftImported: (draft) => {
+        draft.id = uid();
+        state.trips.unshift(draft);
+        state.activeId = draft.id;
+        save();
+        renderAll();
+        toast("已导入 ChatGPT 路书");
+      },
+    };
     bindOptionalBtn("btn-ai-settings", () => {
       if (!window.TravelIntelUI) return;
-      TravelIntelUI.openAiSettingsModal({
-        toast,
-        onDraftImported: (draft) => {
-          draft.id = uid();
-          state.trips.unshift(draft);
-          state.activeId = draft.id;
-          save();
-          renderAll();
-          toast("已导入 ChatGPT 路书");
-        },
+      TravelIntelUI.openAiSettingsModal(settingsHooks);
+    });
+    bindOptionalBtn("btn-app-settings", () => {
+      if (!window.TravelIntelUI) return;
+      TravelIntelUI.openAppSettingsModal(settingsHooks, "appearance");
+    });
+    bindOptionalBtn("btn-app-settings-sidebar", () => {
+      if (!window.TravelIntelUI) return;
+      TravelIntelUI.openAppSettingsModal(settingsHooks, "appearance");
+    });
+
+    // 顶栏分组下拉菜单：导出与分享 / 更多
+    const closeTopMenus = () => {
+      ["export-menu-popover", "more-menu-popover"].forEach((id) => {
+        const p = $(id);
+        if (p) p.classList.add("hidden");
       });
+      ["btn-export-menu", "btn-more-menu"].forEach((id) => {
+        const b = $(id);
+        if (b) b.setAttribute("aria-expanded", "false");
+      });
+    };
+    const wireTopMenu = (btnId, popId) => {
+      const btn = $(btnId);
+      const pop = $(popId);
+      if (!btn || !pop) return;
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const willOpen = pop.classList.contains("hidden");
+        closeTopMenus();
+        if (willOpen) {
+          pop.classList.remove("hidden");
+          btn.setAttribute("aria-expanded", "true");
+        }
+      });
+      pop.addEventListener("click", () => {
+        setTimeout(closeTopMenus, 0);
+      });
+    };
+    wireTopMenu("btn-export-menu", "export-menu-popover");
+    wireTopMenu("btn-more-menu", "more-menu-popover");
+    document.addEventListener("click", (ev) => {
+      if (!ev.target.closest || !ev.target.closest(".top-menu-wrap")) closeTopMenus();
+    });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") closeTopMenus();
     });
     if ($("chk-photo-only")) {
       $("chk-photo-only").addEventListener("change", () => scheduleMapRefresh(true));

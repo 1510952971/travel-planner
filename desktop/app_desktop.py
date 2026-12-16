@@ -80,13 +80,12 @@ def run_desktop(smoke_test: bool = False) -> int:
     base_url = f"http://127.0.0.1:{port}"
     server, thread = start_embedded_server(port)
 
-    if not wait_for_health(f"{base_url}/api/health", timeout_sec=15.0):
-        server.should_exit = True
-        thread.join(timeout=3.0)
-        print("ERROR: Embedded FastAPI server failed to become healthy.", file=sys.stderr)
-        return 1
-
     if smoke_test:
+        if not wait_for_health(f"{base_url}/api/health", timeout_sec=15.0):
+            server.should_exit = True
+            thread.join(timeout=3.0)
+            print("ERROR: Embedded FastAPI server failed to become healthy.", file=sys.stderr)
+            return 1
         try:
             with urllib.request.urlopen(f"{base_url}/", timeout=2.0) as r:
                 body = r.read().decode("utf-8", errors="ignore")
@@ -97,21 +96,45 @@ def run_desktop(smoke_test: bool = False) -> int:
             server.should_exit = True
             thread.join(timeout=3.0)
 
+    splash_html = """<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"/>
+<style>
+  html,body{margin:0;height:100%;font-family:"Microsoft YaHei UI","Segoe UI",sans-serif;
+  background:radial-gradient(circle at 20% 20%,#dbeafe,#eef4ff 55%,#f8fafc);
+  display:flex;align-items:center;justify-content:center;color:#0f172a;overflow:hidden}
+  .card{padding:34px 44px;border-radius:26px;background:rgba(255,255,255,.78);
+  border:1px solid rgba(255,255,255,.95);box-shadow:0 20px 50px rgba(37,99,235,.14);text-align:center}
+  .orb{width:56px;height:56px;margin:0 auto 14px;border-radius:18px;
+  background:linear-gradient(135deg,#38bdf8,#2563eb);box-shadow:0 12px 28px rgba(37,99,235,.35);
+  animation:pulse 1.3s ease-in-out infinite}
+  @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+  h1{margin:0 0 6px;font-size:20px;font-weight:700}p{margin:0;font-size:13px;color:#64748b}
+</style></head><body><div class="card"><div class="orb"></div>
+<h1>旅途 · Fluid Travel</h1><p>正在启动本地工作台，请稍候…</p></div></body></html>"""
+
     try:
         try:
             import webview
 
-            webview.create_window(
+            win = webview.create_window(
                 "旅途 · Fluid Travel",
-                base_url,
+                html=splash_html,
                 width=1380,
                 height=880,
                 min_size=(960, 640),
+                background_color="#EEF4FF",
                 text_select=True,
             )
-            webview.start(gui="edgechromium")
+
+            def _wait_and_navigate(w):
+                if wait_for_health(f"{base_url}/api/health", timeout_sec=15.0):
+                    w.load_url(base_url)
+
+            webview.start(_wait_and_navigate, win, gui="edgechromium")
             return 0
         except Exception as exc:
+            if not wait_for_health(f"{base_url}/api/health", timeout_sec=15.0):
+                print("ERROR: Embedded FastAPI server failed to become healthy.", file=sys.stderr)
+                return 1
             edge = find_edge_exe()
             if edge:
                 profile_dir = Path(os.getenv("LOCALAPPDATA", str(ROOT_DIR))) / "FluidTravel" / "edge-app-profile"

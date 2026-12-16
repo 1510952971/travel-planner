@@ -15,9 +15,6 @@
   <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/apple-touch-icon.png" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
   <link rel="stylesheet" href="css/styles.css" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,500&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
 </head>
 <body>
   <div class="app" id="app-shell">
@@ -47,10 +44,11 @@
 
         <!-- 底部固定操作区（flex-shrink: 0，不随列表滚动） -->
         <div class="sidebar-foot">
-          <button type="button" class="btn btn-ghost btn-sm" id="btn-export-all">导出</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="btn-import">JSON</button>
-          <button type="button" class="btn btn-primary btn-sm" id="btn-guide-import" title="识别攻略链接/图片/PDF/表格，一键导入行程">攻略导入</button>
-          <button type="button" class="btn btn-ghost btn-sm theme-toggle" id="btn-theme" title="切换浅色 / 曜石黑">◐</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-export-all" title="导出全部行程与装备库的 JSON 备份">💾 备份</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-import" title="从 JSON 备份文件导入恢复">📂 恢复</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-guide-import" title="识别攻略链接/图片/PDF/表格，一键导入行程">✦ 导入</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-app-settings-sidebar" title="应用设置（外观、AI 模型、高德 Key、同步）">⚙️</button>
+          <button type="button" class="btn btn-ghost btn-sm theme-toggle" id="btn-theme" title="快速切换 晴空流光 / 深海夜幕">◐</button>
           <input type="file" id="import-file" accept="application/json,.json" hidden />
         </div>
       </div>
@@ -103,26 +101,73 @@
 
       <!-- 行程详情：大屏工作台（100vh 无全局滚动） -->
       <section class="trip-view hidden" id="trip-view">
-        <!-- ① 顶栏：标题 + 全局操作（固定高度，不滚动） -->
+        <!-- ① 顶栏：标题 + 分组操作（清爽不拥挤） -->
         <header class="workspace-top">
           <input class="trip-title-input" id="trip-title" placeholder="给这段旅程起个名字" />
           <div class="trip-header-actions">
-            <button type="button" class="btn btn-primary btn-sm" id="btn-collab-sync" title="账号登录、云端同步、邀请协作与操作历史">☁️ <span id="sync-status-badge">协同/同步</span></button>
-            <button type="button" class="btn btn-ghost" id="btn-city-intel" title="可复用城市攻略情报库（美食/避坑/门票/雨备）">攻略库</button>
-            <button type="button" class="btn btn-ghost" id="btn-ai-settings" title="主流大模型配置与免Key ChatGPT Prompt闭环">AI模型</button>
-            <button type="button" class="btn btn-ghost" id="btn-undo" title="撤销上一步结构修改">撤销</button>
-            <button type="button" class="btn btn-ghost" id="btn-dup-trip">复制行程</button>
-            <button type="button" class="btn btn-primary" id="btn-regen">重抽日程</button>
-            <button type="button" class="btn btn-ghost" id="btn-print">打印</button>
-            <button type="button" class="btn btn-ghost" id="btn-guide-import-top" title="识别攻略并导入行程">攻略导入</button>
-            <button type="button" class="btn btn-ghost" id="btn-export-one">JSON</button>
-            <button type="button" class="btn btn-ghost" id="btn-export-md">Markdown</button>
-            <button type="button" class="btn btn-ghost" id="btn-export-html" title="导出手机端断网可用的单文件离线路书">离线路书</button>
-            <button type="button" class="btn btn-ghost" id="btn-export-editorial">摄影志</button>
-            <button type="button" class="btn btn-ghost" id="btn-export-ics" title="导出日历 ICS，可导入系统日历">日历</button>
-            <button type="button" class="btn btn-ghost" id="btn-copy-share">复制摘要</button>
-            <button type="button" class="btn btn-ghost" id="btn-help">?</button>
-            <button type="button" class="btn btn-danger" id="btn-delete-trip">删除</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-collab-sync" title="切换离线单机 / 连接后端账号同步与多人协同">☁️ <span id="sync-status-badge">协同/同步</span></button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-city-intel" title="可复用城市攻略情报库（美食/避坑/门票/雨备）">📚 攻略库</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-guide-import-top" title="识别链接、图片、PDF、表格或文本一键导入行程">✦ 导入攻略</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-regen" title="根据当前目的地与天数重新生成日程方案">🎲 重抽日程</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-undo" title="撤销上一步结构修改">↺ 撤销</button>
+
+            <div class="top-menu-wrap" id="export-menu-wrap">
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-export-menu" aria-expanded="false" aria-controls="export-menu-popover">📤 导出与分享 ▾</button>
+              <div class="top-menu-popover hidden" id="export-menu-popover" role="menu">
+                <button type="button" class="top-menu-item" id="btn-export-html" role="menuitem">
+                  <strong>📱 手机离线路书 (HTML)</strong>
+                  <span>单文件断网可查，含太阳方位与一键导航深链</span>
+                </button>
+                <button type="button" class="top-menu-item" id="btn-export-editorial" role="menuitem">
+                  <strong>📷 摄影志图文画报</strong>
+                  <span>适合预览或打印成册的机位与路线画报</span>
+                </button>
+                <button type="button" class="top-menu-item" id="btn-export-ics" role="menuitem">
+                  <strong>📅 系统日历 (.ics)</strong>
+                  <span>直接导入 iPhone / Windows / 手机日历提醒</span>
+                </button>
+                <button type="button" class="top-menu-item" id="btn-export-md" role="menuitem">
+                  <strong>📝 Markdown 文档</strong>
+                  <span>适合贴入 Notion / Obsidian / 飞书笔记整理</span>
+                </button>
+                <button type="button" class="top-menu-item" id="btn-export-one" role="menuitem">
+                  <strong>💾 JSON 单行程备份</strong>
+                  <span>完整保存本行程结构，用于备份或换机导入</span>
+                </button>
+                <button type="button" class="top-menu-item" id="btn-copy-share" role="menuitem">
+                  <strong>📋 复制文字摘要</strong>
+                  <span>一键复制纯文本行程，发微信群给旅伴</span>
+                </button>
+                <button type="button" class="top-menu-item" id="btn-print" role="menuitem">
+                  <strong>🖨️ 打印 / 另存为 PDF</strong>
+                  <span>使用系统打印排版或直接导出 PDF</span>
+                </button>
+              </div>
+            </div>
+
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-app-settings" title="应用设置：外观主题、AI 大模型、地图 Key 与同步">⚙️ 设置</button>
+
+            <div class="top-menu-wrap" id="more-menu-wrap">
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-more-menu" aria-expanded="false" aria-controls="more-menu-popover" title="更多行程操作">⋯ 更多</button>
+              <div class="top-menu-popover hidden" id="more-menu-popover" role="menu">
+                <button type="button" class="top-menu-item" id="btn-ai-settings" role="menuitem">
+                  <strong>🤖 AI 大模型与 ChatGPT 闭环</strong>
+                  <span>配置 API Key 或免 Key 复制 Prompt 给网页版 ChatGPT</span>
+                </button>
+                <button type="button" class="top-menu-item" id="btn-dup-trip" role="menuitem">
+                  <strong>📄 复制当前行程</strong>
+                  <span>创建一份副本，方便对比不同路线安排</span>
+                </button>
+                <button type="button" class="top-menu-item" id="btn-help" role="menuitem">
+                  <strong>❓ 使用指南与快捷键</strong>
+                  <span>查看地图选点、机位朝向与多端协同说明</span>
+                </button>
+                <button type="button" class="top-menu-item top-menu-danger" id="btn-delete-trip" role="menuitem">
+                  <strong>🗑️ 删除当前行程</strong>
+                  <span>从当前列表移除该行程</span>
+                </button>
+              </div>
+            </div>
           </div>
         </header>
 
@@ -786,7 +831,7 @@
   <div id="lottie-orb-slot" class="lottie-orb-slot" aria-hidden="true"></div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js" defer crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <!-- 可选高德 JS API Key / 安全密钥配置 -->
   <script src="js/amap-config.js"></script>
   <script src="js/city-catalog.js"></script>

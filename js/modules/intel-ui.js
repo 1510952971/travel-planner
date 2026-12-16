@@ -256,73 +256,207 @@
     renderList();
   }
 
-  function openAiSettingsModal(hooks) {
+  function openAppSettingsModal(hooks, initialTab) {
     hooks = hooks || {};
+    let activeTab = initialTab || "appearance";
     const GI = global.TravelGuideImport;
-    const cfg = GI && GI.getAiConfig ? GI.getAiConfig() : { provider: "openai", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", apiKey: "" };
-    const mask = ensureModal("ai-gateway-mask", "主流大模型与免 Key ChatGPT 协作");
+    const TM = global.TravelMap;
+    const SC = global.TravelSyncClient;
+    const mask = ensureModal("app-settings-mask", "⚙️ 应用设置与偏好");
     const slot = mask.querySelector(".modal-body-slot");
-    slot.innerHTML =
-      `<div class="ai-cfg-grid">` +
-      `<label>模型提供商<select id="ai-prov"><option value="openai">OpenAI / ChatGPT</option><option value="anthropic">Anthropic Claude</option><option value="gemini">Google Gemini</option><option value="deepseek">DeepSeek</option><option value="xai">xAI Grok</option><option value="custom">自定义 OpenAI 兼容中转</option></select></label>` +
-      `<label>Base URL<input id="ai-base" placeholder="留空使用官方默认" /></label>` +
-      `<label>模型 ID<input id="ai-model" placeholder="如 gpt-4o-mini / deepseek-chat" /></label>` +
-      `<label>API Key（仅存本机浏览器）<input id="ai-key" type="password" placeholder="sk-..." /></label>` +
-      `</div>` +
-      `<div class="modal-actions">` +
-      `<button type="button" class="btn btn-primary" id="ai-save-cfg">保存 AI 配置</button>` +
-      `</div>` +
-      `<hr style="margin:14px 0;border:none;border-top:1px solid var(--border)"/>` +
-      `<h4>免 Key 网页版 ChatGPT 闭环（零 API 费）</h4>` +
-      `<p class="modal-desc">把攻略原文粘贴到下方，点击「复制给 ChatGPT」，把大模型输出的 JSON 粘回即可直接导入校验。</p>` +
-      `<textarea id="chatgpt-raw-text" rows="4" placeholder="粘贴想让网页版 ChatGPT 整理的攻略或要求…"></textarea>` +
-      `<div class="modal-actions">` +
-      `<button type="button" class="btn btn-ghost" id="btn-copy-chatgpt-prompt">1. 复制 Prompt 给 ChatGPT</button>` +
-      `<button type="button" class="btn btn-primary" id="btn-import-chatgpt-json">2. 解析下方贴回的 JSON</button>` +
-      `</div>`;
+
+    const renderBody = () => {
+      const curTheme = document.documentElement.getAttribute("data-theme") || "light";
+      const curPhoto = document.documentElement.classList.contains("photo-mode");
+      const autoCollapse = (() => {
+        try {
+          return localStorage.getItem("travel_auto_collapse_config_v1") !== "0";
+        } catch (_) {
+          return true;
+        }
+      })();
+      const cfg =
+        GI && GI.getAiConfig
+          ? GI.getAiConfig()
+          : { provider: "openai", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", apiKey: "" };
+      const amapKey = TM && TM.getAmapKey ? TM.getAmapKey() : "";
+      const amapSec = TM && TM.getSecurityCode ? TM.getSecurityCode() : "";
+      const syncCfg = SC && SC.getBackendConfig ? SC.getBackendConfig() : { enabled: false };
+
+      let paneHtml = "";
+      if (activeTab === "appearance") {
+        paneHtml =
+          `<div class="settings-card">` +
+          `<h4>视觉主题</h4>` +
+          `<p class="hint-text">切换天青柔光浅色、深海夜幕深色，或进入低干扰暗房摄影模式。</p>` +
+          `<div class="settings-form-grid">` +
+          `<label>界面主题<select id="set-theme"><option value="light">☀️ 晴空流光（浅色玻璃）</option><option value="dark">🌙 深海夜幕（深色护眼）</option></select></label>` +
+          `<label>摄影暗房<select id="set-photo-mode"><option value="0">常规模式</option><option value="1">📷 暗房中性灰（降干扰）</option></select></label>` +
+          `</div>` +
+          `</div>` +
+          `<div class="settings-card">` +
+          `<h4>工作台首屏布局</h4>` +
+          `<label class="settings-check-row"><input type="checkbox" id="set-auto-collapse" ${autoCollapse ? "checked" : ""} />` +
+          `<span>打开已有行程时自动收起上方路线配置表单（优先展示概览 Bento、日程画布与地图，点「▾ 展开配置」可随时编辑）</span></label>` +
+          `</div>` +
+          `<div class="modal-actions"><button type="button" class="btn btn-primary" id="set-save-appearance">保存外观设置</button></div>`;
+      } else if (activeTab === "ai") {
+        paneHtml =
+          `<div class="settings-card">` +
+          `<h4>大模型 API 配置（仅存本机）</h4>` +
+          `<p class="hint-text">用于自然语言解析路线、智能导入乱序攻略文本与图片识别；不填 Key 也可直接用下方免 Key ChatGPT 闭环。</p>` +
+          `<div class="ai-cfg-grid">` +
+          `<label>模型提供商<select id="ai-prov"><option value="openai">OpenAI / ChatGPT</option><option value="anthropic">Anthropic Claude</option><option value="gemini">Google Gemini</option><option value="deepseek">DeepSeek</option><option value="xai">xAI Grok</option><option value="custom">自定义 OpenAI 兼容中转</option></select></label>` +
+          `<label>Base URL<input id="ai-base" placeholder="留空使用官方默认" /></label>` +
+          `<label>模型 ID<input id="ai-model" placeholder="如 gpt-4o-mini / deepseek-chat" /></label>` +
+          `<label>API Key（仅存本机）<input id="ai-key" type="password" placeholder="sk-..." /></label>` +
+          `</div>` +
+          `<div class="modal-actions"><button type="button" class="btn btn-primary" id="ai-save-cfg">保存 AI 配置</button></div>` +
+          `</div>` +
+          `<div class="settings-card">` +
+          `<h4>免 Key 网页版 ChatGPT 闭环（零 API 费）</h4>` +
+          `<p class="hint-text">把攻略原文粘贴到下方，点击「复制给 ChatGPT」，再把大模型输出的 JSON 粘回即可直接导入校验。</p>` +
+          `<textarea id="chatgpt-raw-text" rows="3" placeholder="粘贴想让网页版 ChatGPT 整理的攻略或要求…"></textarea>` +
+          `<div class="modal-actions">` +
+          `<button type="button" class="btn btn-ghost" id="btn-copy-chatgpt-prompt">1. 复制 Prompt 给 ChatGPT</button>` +
+          `<button type="button" class="btn btn-primary" id="btn-import-chatgpt-json">2. 解析下方贴回的 JSON</button>` +
+          `</div>` +
+          `</div>`;
+      } else if (activeTab === "map") {
+        paneHtml =
+          `<div class="settings-card">` +
+          `<h4>地图引擎与国内增强</h4>` +
+          `<p class="hint-text">默认使用 <strong>Leaflet + 开源底图</strong>，无需任何 Key 即可选点、画线、看太阳方位角与一键跳转高德/百度/Google 导航。如需更精准的国内 POI 检索，可填入自己的高德 Web 端（JS API）Key。</p>` +
+          `<div class="settings-form-grid">` +
+          `<label>高德 Web 端 (JS API) Key<input id="set-amap-key" placeholder="留空则使用免 Key 开源地图" /></label>` +
+          `<label>安全密钥 securityJsCode<input id="set-amap-sec" type="password" placeholder="高德 JS API 2.0 安全密钥（可选）" /></label>` +
+          `</div>` +
+          `<div class="modal-actions">` +
+          `<button type="button" class="btn btn-ghost" id="set-clear-amap">清除高德 Key（恢复免 Key）</button>` +
+          `<button type="button" class="btn btn-primary" id="set-save-amap">保存并刷新地图</button>` +
+          `</div>` +
+          `</div>`;
+      } else {
+        paneHtml =
+          `<div class="settings-card">` +
+          `<h4>离线单机 & 多端云同步状态</h4>` +
+          `<p class="hint-text">${
+            syncCfg.enabled
+              ? `当前已启用后端连接${syncCfg.activeOrigin ? "（" + syncCfg.activeOrigin + "）" : "（同源本地服务）"}，可登录账号进行跨端同步与多人实时协作。`
+              : "当前处于离线单机运行模式：全部行程、机位、器材库与离线路书均安全保存在本机。"
+          }</p>` +
+          `<div class="modal-actions">` +
+          `<button type="button" class="btn btn-primary" id="set-open-sync">打开连接与同步管理面板</button>` +
+          `</div>` +
+          `</div>`;
+      }
+
+      slot.innerHTML =
+        `<div class="settings-tabs" role="tablist">` +
+        `<button type="button" class="settings-tab ${activeTab === "appearance" ? "active" : ""}" data-stab="appearance">🎨 外观与布局</button>` +
+        `<button type="button" class="settings-tab ${activeTab === "ai" ? "active" : ""}" data-stab="ai">🤖 AI 大模型</button>` +
+        `<button type="button" class="settings-tab ${activeTab === "map" ? "active" : ""}" data-stab="map">🗺️ 地图与 Key</button>` +
+        `<button type="button" class="settings-tab ${activeTab === "sync" ? "active" : ""}" data-stab="sync">☁️ 离线与同步</button>` +
+        `</div>` +
+        `<div class="settings-pane">${paneHtml}</div>`;
+
+      slot.querySelectorAll(".settings-tab").forEach((b) => {
+        b.onclick = () => {
+          activeTab = b.dataset.stab;
+          renderBody();
+        };
+      });
+
+      if (activeTab === "appearance") {
+        slot.querySelector("#set-theme").value = curTheme === "dark" ? "dark" : "light";
+        slot.querySelector("#set-photo-mode").value = curPhoto ? "1" : "0";
+        slot.querySelector("#set-save-appearance").onclick = () => {
+          const nextTheme = slot.querySelector("#set-theme").value;
+          const nextPhoto = slot.querySelector("#set-photo-mode").value === "1";
+          const nextAuto = !!slot.querySelector("#set-auto-collapse").checked;
+          document.documentElement.setAttribute("data-theme", nextTheme);
+          document.documentElement.classList.toggle("photo-mode", nextPhoto);
+          try {
+            localStorage.setItem("travel_planner_theme", nextTheme);
+            localStorage.setItem("travel_auto_collapse_config_v1", nextAuto ? "1" : "0");
+          } catch (_) {}
+          if (hooks.onAppearanceChanged) hooks.onAppearanceChanged({ theme: nextTheme, photoMode: nextPhoto, autoCollapse: nextAuto });
+          hooks.toast && hooks.toast("已保存外观与布局设置");
+          mask.classList.add("hidden");
+        };
+      } else if (activeTab === "ai") {
+        slot.querySelector("#ai-prov").value = cfg.provider || "openai";
+        slot.querySelector("#ai-base").value = cfg.baseUrl || "";
+        slot.querySelector("#ai-model").value = cfg.model || "";
+        slot.querySelector("#ai-key").value = cfg.apiKey || "";
+
+        slot.querySelector("#ai-save-cfg").onclick = () => {
+          if (GI && GI.setAiConfig) {
+            GI.setAiConfig({
+              provider: slot.querySelector("#ai-prov").value,
+              baseUrl: slot.querySelector("#ai-base").value.trim(),
+              model: slot.querySelector("#ai-model").value.trim(),
+              apiKey: slot.querySelector("#ai-key").value.trim(),
+            });
+          }
+          hooks.toast && hooks.toast("已保存 AI 模型配置");
+          mask.classList.add("hidden");
+        };
+
+        slot.querySelector("#btn-copy-chatgpt-prompt").onclick = async () => {
+          const raw = slot.querySelector("#chatgpt-raw-text").value;
+          const prompt = GI && GI.buildChatGptPrompt ? GI.buildChatGptPrompt(raw) : raw;
+          try {
+            await navigator.clipboard.writeText(prompt);
+            hooks.toast && hooks.toast("已复制 Prompt，请发给任意 ChatGPT 后把 JSON 粘回");
+          } catch (_) {
+            hooks.toast && hooks.toast("请手动复制，浏览器未授予剪贴板权限");
+          }
+        };
+
+        slot.querySelector("#btn-import-chatgpt-json").onclick = () => {
+          const raw = slot.querySelector("#chatgpt-raw-text").value.trim();
+          if (!raw || !GI || !GI.parseAiJson || !GI.toTripDraft) return;
+          try {
+            const parsed = GI.parseAiJson(raw);
+            const draft = GI.toTripDraft(parsed);
+            if (hooks.onDraftImported) hooks.onDraftImported(draft);
+            mask.classList.add("hidden");
+          } catch (e) {
+            hooks.toast && hooks.toast("JSON 解析失败: " + (e && e.message ? e.message : e));
+          }
+        };
+      } else if (activeTab === "map") {
+        slot.querySelector("#set-amap-key").value = amapKey || "";
+        slot.querySelector("#set-amap-sec").value = amapSec || "";
+        slot.querySelector("#set-save-amap").onclick = () => {
+          const k = slot.querySelector("#set-amap-key").value.trim();
+          const s = slot.querySelector("#set-amap-sec").value.trim();
+          if (TM && TM.setAmapKey) TM.setAmapKey(k, s);
+          if (hooks.onMapKeyChanged) hooks.onMapKeyChanged(k, s);
+          hooks.toast && hooks.toast(k ? "已保存高德 Key" : "已切换为默认免 Key 开源地图");
+          mask.classList.add("hidden");
+        };
+        slot.querySelector("#set-clear-amap").onclick = () => {
+          if (TM && TM.setAmapKey) TM.setAmapKey("", "");
+          if (hooks.onMapKeyChanged) hooks.onMapKeyChanged("", "");
+          hooks.toast && hooks.toast("已清除高德 Key，恢复免 Key 开源地图");
+          mask.classList.add("hidden");
+        };
+      } else {
+        slot.querySelector("#set-open-sync").onclick = () => {
+          mask.classList.add("hidden");
+          if (SC && SC.openCollabModal) SC.openCollabModal(hooks.activeTrip ? hooks.activeTrip() : null);
+        };
+      }
+    };
+
+    renderBody();
     mask.classList.remove("hidden");
+  }
 
-    slot.querySelector("#ai-prov").value = cfg.provider || "openai";
-    slot.querySelector("#ai-base").value = cfg.baseUrl || "";
-    slot.querySelector("#ai-model").value = cfg.model || "";
-    slot.querySelector("#ai-key").value = cfg.apiKey || "";
-
-    slot.querySelector("#ai-save-cfg").onclick = () => {
-      if (GI && GI.setAiConfig) {
-        GI.setAiConfig({
-          provider: slot.querySelector("#ai-prov").value,
-          baseUrl: slot.querySelector("#ai-base").value.trim(),
-          model: slot.querySelector("#ai-model").value.trim(),
-          apiKey: slot.querySelector("#ai-key").value.trim(),
-        });
-      }
-      hooks.toast && hooks.toast("已保存主流模型配置");
-      mask.classList.add("hidden");
-    };
-
-    slot.querySelector("#btn-copy-chatgpt-prompt").onclick = async () => {
-      const raw = slot.querySelector("#chatgpt-raw-text").value;
-      const prompt = GI && GI.buildChatGptPrompt ? GI.buildChatGptPrompt(raw) : raw;
-      try {
-        await navigator.clipboard.writeText(prompt);
-        hooks.toast && hooks.toast("已复制 Prompt，请发给任意 ChatGPT 后把 JSON 粘回");
-      } catch (_) {
-        hooks.toast && hooks.toast("请手动复制，浏览器未授予剪贴板权限");
-      }
-    };
-
-    slot.querySelector("#btn-import-chatgpt-json").onclick = () => {
-      const raw = slot.querySelector("#chatgpt-raw-text").value.trim();
-      if (!raw || !GI || !GI.parseAiJson || !GI.toTripDraft) return;
-      try {
-        const parsed = GI.parseAiJson(raw);
-        const draft = GI.toTripDraft(parsed);
-        if (hooks.onDraftImported) hooks.onDraftImported(draft);
-        mask.classList.add("hidden");
-      } catch (e) {
-        hooks.toast && hooks.toast("JSON 解析失败: " + (e && e.message ? e.message : e));
-      }
-    };
+  function openAiSettingsModal(hooks) {
+    openAppSettingsModal(hooks, "ai");
   }
 
   global.TravelIntelUI = {
@@ -332,5 +466,6 @@
     toggleVerified,
     openIntelPanel,
     openAiSettingsModal,
+    openAppSettingsModal,
   };
 })(typeof window !== "undefined" ? window : globalThis);

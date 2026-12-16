@@ -4960,20 +4960,154 @@ textarea {
   margin-bottom: 10px;
 }
 .modal-head-row h2 { margin: 0; }
-.collab-auth-grid, .ai-cfg-grid {
+.collab-auth-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   margin: 12px 0;
 }
+.ai-cfg-grid,
+.settings-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 12px 0;
+}
+.ai-cfg-grid label,
+.settings-form-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text);
+  min-width: 0;
+}
 .collab-auth-grid input, .ai-cfg-grid input, .ai-cfg-grid select,
+.settings-form-grid input, .settings-form-grid select,
 .intel-toolbar input, .intel-toolbar select,
 .intel-add-row input, .intel-add-row select,
 .collab-join-bar input {
-  padding: 8px 11px;
+  width: 100%;
+  min-height: 40px;
+  box-sizing: border-box;
+  padding: 8px 12px;
   border-radius: 12px;
   border: 1px solid var(--border-hi);
   background: var(--bg-soft);
+  color: var(--text);
+  font-size: 0.9rem;
+}
+@media (max-width: 640px) {
+  .collab-auth-grid,
+  .ai-cfg-grid,
+  .settings-form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 顶栏分组下拉菜单 & 统一应用设置弹窗 */
+.top-menu-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.top-menu-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 220;
+  width: min(320px, 88vw);
+  padding: 8px;
+  border-radius: 18px;
+  background: var(--bg-elev);
+  backdrop-filter: var(--glass);
+  -webkit-backdrop-filter: var(--glass);
+  border: 1px solid var(--border-hi);
+  box-shadow: var(--shadow-float);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.top-menu-popover.hidden {
+  display: none;
+}
+.top-menu-item {
+  appearance: none;
+  border: none;
+  background: transparent;
+  text-align: left;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 12px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--text);
+  transition: background 0.14s ease;
+}
+.top-menu-item:hover {
+  background: var(--bg-soft);
+}
+.top-menu-item strong {
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+.top-menu-item span {
+  font-size: 0.76rem;
+  color: var(--muted);
+  line-height: 1.35;
+}
+.top-menu-danger strong {
+  color: #dc2626;
+}
+
+.settings-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+}
+.settings-tab {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 7px 14px;
+  border-radius: 10px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+}
+.settings-tab.active {
+  background: var(--gradient-accent);
+  color: #fff;
+}
+.settings-card {
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  margin-bottom: 12px;
+}
+.settings-card h4 {
+  margin: 0 0 6px;
+  font-size: 0.92rem;
+}
+.settings-check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 0.86rem;
+  cursor: pointer;
+  margin-top: 8px;
+}
+.settings-check-row input {
+  margin-top: 3px;
 }
 .intel-toolbar, .intel-add-row, .collab-join-bar {
   display: flex;
