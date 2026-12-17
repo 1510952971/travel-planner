@@ -1816,6 +1816,7 @@
   /** 攻略识别 → 新建行程并打开日程 */
   let guideImportDraft = null;
   let guideImportBusy = false;
+  let guideSelectedFile = null;
 
   function openGuideImportModal() {
     const mask = $("guide-import-mask");
@@ -1824,6 +1825,9 @@
       return;
     }
     guideImportDraft = null;
+    guideSelectedFile = null;
+    if ($("guide-file")) $("guide-file").value = "";
+    if ($("guide-file-name")) $("guide-file-name").textContent = "未选择文件";
     const prev = $("guide-preview");
     if (prev) {
       prev.innerHTML =
@@ -1919,7 +1923,9 @@
       }
       input = { type: "text", text, useAi, forceAi: useAi };
     } else {
-      const file = $("guide-file") && $("guide-file").files && $("guide-file").files[0];
+      const file =
+        guideSelectedFile ||
+        ($("guide-file") && $("guide-file").files && $("guide-file").files[0]);
       if (!file) {
         setGuideStatus("请选择图片、PDF 或表格文件", true);
         return;
@@ -2030,9 +2036,14 @@
     if ($("guide-file")) {
       $("guide-file").addEventListener("change", () => {
         const f = $("guide-file").files && $("guide-file").files[0];
+        guideSelectedFile = f || null;
         if ($("guide-file-name")) {
           $("guide-file-name").textContent = f ? f.name : "未选择文件";
         }
+        if ($("guide-drop")) {
+          $("guide-drop").classList.remove("is-dragover");
+        }
+        if (f) switchGuideTab("file");
       });
     }
     const drop = $("guide-drop");
@@ -2051,17 +2062,20 @@
       });
       drop.addEventListener("drop", (e) => {
         const files = e.dataTransfer && e.dataTransfer.files;
-        if (files && files[0] && $("guide-file")) {
-          const dt = new DataTransfer();
-          dt.items.add(files[0]);
-          $("guide-file").files = dt.files;
+        if (files && files[0]) {
+          guideSelectedFile = files[0];
+          if ($("guide-file")) {
+            try {
+              const dt = new DataTransfer();
+              dt.items.add(files[0]);
+              $("guide-file").files = dt.files;
+            } catch (_) {
+              $("guide-file").value = "";
+            }
+          }
           if ($("guide-file-name")) $("guide-file-name").textContent = files[0].name;
           switchGuideTab("file");
         }
-      });
-      drop.addEventListener("click", (e) => {
-        if (e.target === $("guide-file")) return;
-        if ($("guide-file")) $("guide-file").click();
       });
     }
     if ($("guide-ai-key")) {
