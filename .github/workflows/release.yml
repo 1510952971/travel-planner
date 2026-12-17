@@ -1,0 +1,315 @@
+name: Release Multi-Platform Installers
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and publish (e.g. v2.0.0)"
+        required: true
+        type: string
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      ref: ${{ steps.meta.outputs.ref }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Resolve tag and version
+        id: meta
+        shell: bash
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          TAG="${INPUT_TAG:-$REF_NAME}"
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid release tag: $TAG"
+            exit 1
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "ref=refs/tags/${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+  build-windows:
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build Tauri Windows installers
+        run: npm run tauri:build -- --target x86_64-pc-windows-msvc --bundles nsis,msi
+
+      - name: Stage Windows artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist-release | Out-Null
+          $ver = "${{ needs.prepare.outputs.version }}"
+          Copy-Item "src-tauri/target/x86_64-pc-windows-msvc/release/fluid-travel.exe" "dist-release/FluidTravel_${ver}_windows-x64-portable.exe"
+          $nsis = Get-ChildItem "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe"
+          $msi = Get-ChildItem "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi"
+          if (-not $nsis -or -not $msi) { throw "Missing NSIS or MSI installer output." }
+          $nsis | Copy-Item -Destination "dist-release/"
+          $msi | Copy-Item -Destination "dist-release/"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: dist-release/*
+          if-no-files-found: error
+
+  build-macos:
+    needs: prepare
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build Tauri macOS universal DMG
+        run: npm run tauri:build -- --target universal-apple-darwin --bundles dmg
+
+      - name: Stage macOS artifacts
+        shell: bash
+        run: |
+          mkdir -p dist-release
+          cp src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg dist-release/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: dist-release/*
+          if-no-files-found: error
+
+  build-linux:
+    needs: prepare
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Linux Tauri system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            xdg-utils
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build Tauri Linux deb & AppImage
+        run: npm run tauri:build -- --bundles deb,appimage
+
+      - name: Stage Linux artifacts
+        shell: bash
+        run: |
+          mkdir -p dist-release
+          cp src-tauri/target/release/bundle/deb/*.deb dist-release/
+          cp src-tauri/target/release/bundle/appimage/*.AppImage dist-release/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: dist-release/*
+          if-no-files-found: error
+
+  build-android:
+    needs: prepare
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+
+      - name: Install npm dependencies and sync Capacitor Android
+        run: |
+          npm ci
+          npm run cap:sync
+
+      - name: Build Android APK
+        working-directory: android
+        run: bash ./gradlew :app:assembleDebug
+
+      - name: Stage Android APK
+        shell: bash
+        run: |
+          mkdir -p dist-release
+          cp android/app/build/outputs/apk/debug/app-debug.apk "dist-release/FluidTravel_${{ needs.prepare.outputs.version }}_android-debug.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: dist-release/*
+          if-no-files-found: error
+
+  build-web:
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Prepare Web / PWA bundle
+        run: |
+          npm ci
+          npm run web:prepare
+          mkdir -p dist-release
+          (cd www && zip -r "../dist-release/FluidTravel_${{ needs.prepare.outputs.version }}_web-pwa.zip" .)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-web
+          path: dist-release/*
+          if-no-files-found: error
+
+  publish-release:
+    needs:
+      - prepare
+      - build-windows
+      - build-macos
+      - build-linux
+      - build-android
+      - build-web
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+
+      - name: Download all built artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          shopt -s nullglob
+          FILES=(release-assets/*)
+          if [ ${#FILES[@]} -eq 0 ]; then
+            echo "No release assets found."
+            exit 1
+          fi
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            EXISTING=$(gh release view "$TAG" --repo "${{ github.repository }}" --json assets --jq '.assets[].name')
+            TO_UPLOAD=()
+            for f in "${FILES[@]}"; do
+              base=$(basename "$f")
+              if ! printf '%s\n' "$EXISTING" | grep -Fxq "$base"; then
+                TO_UPLOAD+=("$f")
+              fi
+            done
+            if [ ${#TO_UPLOAD[@]} -gt 0 ]; then
+              gh release upload "$TAG" "${TO_UPLOAD[@]}" --repo "${{ github.repository }}"
+            fi
+          else
+            gh release create "$TAG" "${FILES[@]}" \
+              --repo "${{ github.repository }}" \
+              --verify-tag \
+              --title "FluidTravel ${TAG#v}" \
+              --generate-notes
+          fi
