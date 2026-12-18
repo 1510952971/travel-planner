@@ -2167,13 +2167,18 @@
       p.classList.toggle("active", p.id === "panel-" + name);
     });
     const mobNav = document.getElementById("mobile-bottom-tabs");
+    const subTabs = ["split", "pack", "light", "gear", "lens", "buddy", "notes"];
     if (mobNav) {
-      const targetMob =
-        name === "days" && document.body.classList.contains("mob-view-map") ? "map" : name;
+      const targetMob = subTabs.includes(name)
+        ? "more"
+        : name === "days" && document.body.classList.contains("mob-view-map")
+        ? "map"
+        : name;
       mobNav.querySelectorAll(".m-tab").forEach((btn) => {
         btn.classList.toggle("active", btn.dataset.mobTab === targetMob);
       });
     }
+    document.dispatchEvent(new CustomEvent("travel-tab-changed", { detail: { name } }));
     if (name === "days") {
       // 工作台布局切换后需 invalidate Leaflet 尺寸
       fillMapPickDaySelect(activeTrip());
@@ -6495,6 +6500,7 @@
         $("help-mask").classList.add("hidden");
         $("wizard-mask").classList.add("hidden");
         if ($("guide-import-mask")) $("guide-import-mask").classList.add("hidden");
+        if ($("mob-more-mask")) $("mob-more-mask").classList.add("hidden");
       }
     });
 

@@ -299,6 +299,12 @@
             <button type="button" class="tab" data-tab="notes">备忘</button>
           </nav>
 
+          <div class="mob-subpage-bar hidden" id="mob-subpage-bar">
+            <button type="button" class="btn btn-ghost btn-sm" id="mob-subpage-back">← 概览</button>
+            <span class="mob-subpage-title" id="mob-subpage-title">工具箱</span>
+            <button type="button" class="btn btn-ghost btn-sm" id="mob-subpage-switch">切换 ▾</button>
+          </div>
+
           <div class="workspace-panels">
         <div class="panel active" id="panel-overview">
           <!-- 天青柔光玻璃 Bento 小组件组（参考视觉语言） -->
@@ -829,14 +835,66 @@
   <div class="toast hidden" id="toast"></div>
   <div class="offline-pill" id="offline-pill">离线可用 · 已缓存壳</div>
 
-  <!-- 手机端 (<768px) 纯底部 Tab 分页栏 -->
+  <!-- 手机端 (<768px) 纯底部 Tab 分页栏（4 主页 + 1 工具箱） -->
   <nav class="mobile-bottom-tabs" id="mobile-bottom-tabs" aria-label="手机端底部导航">
+    <button type="button" class="m-tab active" data-mob-tab="overview"><span>✨</span><em>概览</em></button>
     <button type="button" class="m-tab" data-mob-tab="days"><span>🗓️</span><em>日程</em></button>
     <button type="button" class="m-tab" data-mob-tab="map"><span>🗺️</span><em>地图</em></button>
-    <button type="button" class="m-tab" data-mob-tab="intel"><span>📚</span><em>攻略库</em></button>
     <button type="button" class="m-tab" data-mob-tab="budget"><span>💰</span><em>预算</em></button>
-    <button type="button" class="m-tab active" data-mob-tab="overview"><span>✨</span><em>概览</em></button>
+    <button type="button" class="m-tab" data-mob-tab="more"><span>🧩</span><em>更多</em></button>
   </nav>
+
+  <!-- 手机端「更多工具箱」Bottom Sheet -->
+  <div class="modal-mask hidden" id="mob-more-mask">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mob-more-title">
+      <div class="modal-head">
+        <h3 id="mob-more-title">全部功能模块</h3>
+        <button type="button" class="btn-icon modal-close" id="mob-more-close" aria-label="关闭">✕</button>
+      </div>
+      <div class="mob-more-grid" id="mob-more-grid">
+        <button type="button" class="mob-more-card" data-mob-tool="intel">
+          <span class="mob-more-ico">📚</span>
+          <span class="mob-more-name">城市攻略库</span>
+          <span class="mob-more-desc">景点 · 机位 · 避坑</span>
+        </button>
+        <button type="button" class="mob-more-card" data-mob-tool="split">
+          <span class="mob-more-ico">🫧</span>
+          <span class="mob-more-name">泡泡分账</span>
+          <span class="mob-more-desc">AA 结算 · 谁付了多少</span>
+        </button>
+        <button type="button" class="mob-more-card" data-mob-tool="pack">
+          <span class="mob-more-ico">🧳</span>
+          <span class="mob-more-name">行李清单</span>
+          <span class="mob-more-desc">按天/天气智能打包</span>
+        </button>
+        <button type="button" class="mob-more-card" data-mob-tool="light">
+          <span class="mob-more-ico">🌅</span>
+          <span class="mob-more-name">光影时刻</span>
+          <span class="mob-more-desc">日出日落 · 蓝调银河</span>
+        </button>
+        <button type="button" class="mob-more-card" data-mob-tool="gear">
+          <span class="mob-more-ico">📷</span>
+          <span class="mob-more-name">装备库</span>
+          <span class="mob-more-desc">机身配件 · 负重检查</span>
+        </button>
+        <button type="button" class="mob-more-card" data-mob-tool="lens">
+          <span class="mob-more-ico">🔭</span>
+          <span class="mob-more-name">镜头焦段</span>
+          <span class="mob-more-desc">焦段配比 · 题材建议</span>
+        </button>
+        <button type="button" class="mob-more-card" data-mob-tool="buddy">
+          <span class="mob-more-ico">🤝</span>
+          <span class="mob-more-name">搭子分工</span>
+          <span class="mob-more-desc">同行人 · 任务认领</span>
+        </button>
+        <button type="button" class="mob-more-card" data-mob-tool="notes">
+          <span class="mob-more-ico">📝</span>
+          <span class="mob-more-name">备忘录</span>
+          <span class="mob-more-desc">灵感 · 票务 · 注意事项</span>
+        </button>
+      </div>
+    </div>
+  </div>
   <div id="lottie-overlay" class="lottie-overlay hidden"></div>
   <div id="lottie-orb-slot" class="lottie-orb-slot" aria-hidden="true"></div>
 
@@ -866,11 +924,101 @@
     (function () {
       var nav = document.getElementById("mobile-bottom-tabs");
       var desktopTabs = document.getElementById("tabs");
+      var moreMask = document.getElementById("mob-more-mask");
+      var moreClose = document.getElementById("mob-more-close");
+      var moreGrid = document.getElementById("mob-more-grid");
+      var subBar = document.getElementById("mob-subpage-bar");
+      var subTitle = document.getElementById("mob-subpage-title");
+      var subBack = document.getElementById("mob-subpage-back");
+      var subSwitch = document.getElementById("mob-subpage-switch");
       if (!nav) return;
+
+      var TOOL_LABELS = {
+        split: "🫧 泡泡分账",
+        pack: "🧳 行李清单",
+        light: "🌅 光影时刻",
+        gear: "📷 装备库",
+        lens: "🔭 镜头焦段",
+        buddy: "🤝 搭子分工",
+        notes: "📝 备忘录"
+      };
 
       function syncMobNav(mode) {
         nav.querySelectorAll(".m-tab").forEach(function (x) {
           x.classList.toggle("active", x.getAttribute("data-mob-tab") === mode);
+        });
+      }
+
+      function syncSubBar(tab) {
+        if (subBar) {
+          var isSub = !!TOOL_LABELS[tab];
+          subBar.classList.toggle("hidden", !isSub);
+          if (isSub && subTitle) subTitle.textContent = TOOL_LABELS[tab];
+        }
+        if (moreGrid) {
+          moreGrid.querySelectorAll(".mob-more-card").forEach(function (card) {
+            card.classList.toggle("is-active", card.getAttribute("data-mob-tool") === tab);
+          });
+        }
+      }
+
+      var lastMoreOpener = null;
+
+      function openMore() {
+        if (!moreMask) return;
+        lastMoreOpener = document.activeElement;
+        moreMask.classList.remove("hidden");
+        var firstCard = moreGrid && moreGrid.querySelector(".mob-more-card");
+        if (firstCard && typeof firstCard.focus === "function") firstCard.focus();
+      }
+
+      function closeMore() {
+        if (!moreMask) return;
+        moreMask.classList.add("hidden");
+        if (lastMoreOpener && typeof lastMoreOpener.focus === "function") {
+          lastMoreOpener.focus();
+          lastMoreOpener = null;
+        }
+      }
+
+      document.addEventListener("travel-tab-changed", function (ev) {
+        var tab = ev && ev.detail && ev.detail.name;
+        syncSubBar(tab);
+      });
+
+      if (moreClose) moreClose.addEventListener("click", closeMore);
+      if (moreMask) {
+        moreMask.addEventListener("click", function (ev) {
+          if (ev.target === moreMask) closeMore();
+        });
+      }
+      if (subSwitch) subSwitch.addEventListener("click", openMore);
+      if (subBack) {
+        subBack.addEventListener("click", function () {
+          var ov = nav.querySelector('.m-tab[data-mob-tab="overview"]');
+          if (ov) ov.click();
+        });
+      }
+
+      if (moreGrid) {
+        moreGrid.addEventListener("click", function (ev) {
+          var card = ev.target.closest("[data-mob-tool]");
+          if (!card) return;
+          var tool = card.getAttribute("data-mob-tool");
+          closeMore();
+          if (tool === "intel") {
+            var intelBtn = document.getElementById("btn-city-intel");
+            if (intelBtn) intelBtn.click();
+            return;
+          }
+          document.body.classList.remove("mob-view-map", "mob-view-days");
+          var targetTab = document.querySelector('#tabs .tab[data-tab="' + tool + '"]');
+          if (targetTab) targetTab.click();
+          syncMobNav("more");
+          syncSubBar(tool);
+          if (window.innerWidth <= 768) {
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }
         });
       }
 
@@ -881,8 +1029,12 @@
           var tab = t.getAttribute("data-tab");
           document.body.classList.remove("mob-view-map", "mob-view-days");
           if (tab === "days") document.body.classList.add("mob-view-days");
-          if (tab === "overview" || tab === "days" || tab === "budget" || tab === "gear") {
+          if (tab === "overview" || tab === "days" || tab === "budget") {
             syncMobNav(tab);
+            syncSubBar(null);
+          } else if (TOOL_LABELS[tab]) {
+            syncMobNav("more");
+            syncSubBar(tab);
           }
         });
       }
@@ -891,9 +1043,8 @@
         var btn = ev.target.closest("[data-mob-tab]");
         if (!btn) return;
         var mode = btn.getAttribute("data-mob-tab");
-        if (mode === "intel") {
-          var intelBtn = document.getElementById("btn-city-intel");
-          if (intelBtn) intelBtn.click();
+        if (mode === "more") {
+          openMore();
           return;
         }
         document.body.classList.remove("mob-view-map", "mob-view-days");
@@ -901,11 +1052,13 @@
           var daysTab = document.querySelector('#tabs .tab[data-tab="days"]');
           if (daysTab) daysTab.click();
           syncMobNav("map");
+          syncSubBar(null);
           document.body.classList.add("mob-view-map");
           if (window.TravelMap && TravelMap.invalidate) setTimeout(function () { TravelMap.invalidate(); }, 80);
           return;
         }
         syncMobNav(mode);
+        syncSubBar(null);
         if (mode === "days") document.body.classList.add("mob-view-days");
         var targetTab = document.querySelector('#tabs .tab[data-tab="' + mode + '"]');
         if (targetTab) targetTab.click();

@@ -606,4 +606,70 @@
     color: #fff;
     font-weight: 600;
   }
+  .mob-subpage-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 8px;
+    margin-bottom: 10px;
+    border-radius: 14px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+  }
+  .mob-subpage-bar.hidden {
+    display: none;
+  }
+  .mob-subpage-title {
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .mob-more-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 8px;
+  }
+  .mob-more-card {
+    appearance: none;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 12px;
+    min-height: 76px;
+    border-radius: 16px;
+    border: 1px solid var(--border);
+    background: var(--bg-soft);
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s, transform 0.15s;
+  }
+  .mob-more-card:active {
+    transform: scale(0.98);
+  }
+  .mob-more-card.is-active {
+    border-color: var(--accent, #2563eb);
+    background: rgba(37, 99, 235, 0.1);
+  }
+  .mob-more-ico {
+    font-size: 1.25rem;
+    line-height: 1.2;
+  }
+  .mob-more-name {
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .mob-more-desc {
+    font-size: 0.76rem;
+    color: var(--muted);
+  }
+}
+
+@media (min-width: 769px) {
+  .mob-subpage-bar {
+    display: none !important;
+  }
 }
