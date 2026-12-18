@@ -215,15 +215,38 @@ jobs:
           npm ci
           npm run cap:sync
 
-      - name: Build Android APK
+      - name: Build and sign Android release APK
         working-directory: android
-        run: bash ./gradlew :app:assembleDebug
-
-      - name: Stage Android APK
         shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          FLUID_KEYSTORE_PASSWORD: ${{ secrets.FLUID_KEYSTORE_PASSWORD }}
+          FLUID_KEY_ALIAS: ${{ secrets.FLUID_KEY_ALIAS }}
+          FLUID_KEY_PASSWORD: ${{ secrets.FLUID_KEY_PASSWORD }}
+          EXPECTED_CERT_SHA256: ${{ vars.EXPECTED_CERT_SHA256 }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          mkdir -p dist-release
-          cp android/app/build/outputs/apk/debug/app-debug.apk "dist-release/FluidTravel_${{ needs.prepare.outputs.version }}_android-debug.apk"
+          set -euo pipefail
+          : "${ANDROID_KEYSTORE_BASE64:?}" "${FLUID_KEYSTORE_PASSWORD:?}" \
+            "${FLUID_KEY_ALIAS:?}" "${FLUID_KEY_PASSWORD:?}" "${EXPECTED_CERT_SHA256:?}"
+
+          umask 077
+          export FLUID_KEYSTORE_PATH="$(mktemp "$RUNNER_TEMP/fluid.XXXXXX")"
+          trap 'rm -f -- "$FLUID_KEYSTORE_PATH"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$FLUID_KEYSTORE_PATH"
+          unset ANDROID_KEYSTORE_BASE64
+
+          bash ./gradlew :app:assembleRelease
+          apk="app/build/outputs/apk/release/app-release.apk"
+          certs="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk")"
+          actual="$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}' <<< "$certs")"
+          if [[ "$actual" != "$EXPECTED_CERT_SHA256" ]]; then
+            echo "Unexpected APK signing certificate: $actual != $EXPECTED_CERT_SHA256"
+            exit 1
+          fi
+
+          mkdir -p ../dist-release
+          cp "$apk" "../dist-release/FluidTravel_${VERSION}_android-release.apk"
 
       - uses: actions/upload-artifact@v7
         with:
