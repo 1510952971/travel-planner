@@ -2107,12 +2107,20 @@
   }
 
   function hapticLight() {
+    if (window.TravelMobileNative && typeof TravelMobileNative.hapticLight === "function") {
+      TravelMobileNative.hapticLight();
+      return;
+    }
     try {
       if (navigator.vibrate) navigator.vibrate(8);
     } catch (_) {}
   }
 
   function hapticOk() {
+    if (window.TravelMobileNative && typeof TravelMobileNative.hapticOk === "function") {
+      TravelMobileNative.hapticOk();
+      return;
+    }
     try {
       if (navigator.vibrate) navigator.vibrate([12, 30, 12]);
     } catch (_) {}
@@ -2127,7 +2135,11 @@
     const shell = document.getElementById("app-shell");
     if (shell) {
       shell.classList.toggle("has-active-trip", has);
-      if (window.innerWidth <= 768) shell.classList.remove("mob-sidebar-open");
+      if (window.innerWidth <= 768) {
+        shell.classList.remove("mob-sidebar-open");
+        const bd = $("mob-sidebar-backdrop");
+        if (bd) bd.classList.add("hidden");
+      }
     }
     const mobTitle = $("mob-top-title");
     if (mobTitle) {
@@ -3324,10 +3336,15 @@
           toast("复制失败，请手动复制");
         }
       } else if (window.TravelExport && TravelExport.downloadText) {
-        TravelExport.downloadText(filename, snapshot, mime);
-        if (opts.onAfterDownload) opts.onAfterDownload();
-        toast(opts.doneToast || "已导出 " + filename);
-        hapticOk();
+        try {
+          await TravelExport.downloadText(filename, snapshot, mime);
+          if (opts.onAfterDownload) opts.onAfterDownload();
+          toast(opts.doneToast || "已导出 " + filename);
+          hapticOk();
+        } catch (err) {
+          toast("导出已取消或失败：" + ((err && err.message) || "请重试"));
+          return;
+        }
       }
       mask.classList.add("hidden");
     };
@@ -5382,12 +5399,19 @@
   }
 
   function downloadJson(obj, filename) {
-    const blob = new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" });
+    const text = JSON.stringify(obj, null, 2);
+    if (window.TravelMobileNative && typeof TravelMobileNative.exportTextFile === "function") {
+      TravelMobileNative.exportTextFile(filename, text, "application/json").catch((err) => {
+        toast("备份已取消或失败：" + ((err && err.message) || "请重试"));
+      });
+      return;
+    }
+    const blob = new Blob([text], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = filename;
     a.click();
-    URL.revokeObjectURL(a.href);
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
   }
 
   function bindFields() {
@@ -6548,8 +6572,23 @@
     });
     bindOptionalBtn("btn-mob-drawer", () => {
       const shell = document.getElementById("app-shell");
-      if (shell) shell.classList.toggle("mob-sidebar-open");
+      const bd = $("mob-sidebar-backdrop");
+      if (shell) {
+        const open = shell.classList.toggle("mob-sidebar-open");
+        if (bd) bd.classList.toggle("hidden", !open);
+      }
     });
+    const mobBackdrop = $("mob-sidebar-backdrop");
+    if (mobBackdrop) {
+      mobBackdrop.addEventListener("click", () => {
+        const shell = document.getElementById("app-shell");
+        if (shell) shell.classList.remove("mob-sidebar-open");
+        mobBackdrop.classList.add("hidden");
+      });
+    }
+    if (window.TravelMobileNative && typeof TravelMobileNative.init === "function") {
+      TravelMobileNative.init({ toast });
+    }
 
     // PWA 安装快捷引导（Android/桌面 Chrome 自动捕获；iOS Safari 给轻量提示）
     let deferredPwaPrompt = null;

@@ -57,6 +57,9 @@
       </div>
     </aside>
 
+    <!-- 手机端抽屉侧栏遮罩 -->
+    <div id="mob-sidebar-backdrop" class="mob-sidebar-backdrop hidden" aria-hidden="true"></div>
+
     <!-- 侧栏收起后：边缘展开钮 -->
     <button type="button" class="sidebar-expand-fab hidden" id="btn-sidebar-expand" title="展开侧栏" aria-label="展开侧栏">
       ⟩
@@ -857,30 +860,52 @@
   <script src="js/modules/photo-spot.js"></script>
   <script src="js/modules/sync-client.js"></script>
   <script src="js/modules/intel-ui.js"></script>
+  <script src="js/modules/mobile-native.js"></script>
   <script src="js/app.js"></script>
   <script>
     (function () {
-      document.body.classList.add("mob-view-days");
       var nav = document.getElementById("mobile-bottom-tabs");
+      var desktopTabs = document.getElementById("tabs");
       if (!nav) return;
+
+      function syncMobNav(mode) {
+        nav.querySelectorAll(".m-tab").forEach(function (x) {
+          x.classList.toggle("active", x.getAttribute("data-mob-tab") === mode);
+        });
+      }
+
+      if (desktopTabs) {
+        desktopTabs.addEventListener("click", function (ev) {
+          var t = ev.target.closest(".tab[data-tab]");
+          if (!t) return;
+          var tab = t.getAttribute("data-tab");
+          document.body.classList.remove("mob-view-map", "mob-view-days");
+          if (tab === "days") document.body.classList.add("mob-view-days");
+          if (tab === "overview" || tab === "days" || tab === "budget" || tab === "gear") {
+            syncMobNav(tab);
+          }
+        });
+      }
+
       nav.addEventListener("click", function (ev) {
         var btn = ev.target.closest("[data-mob-tab]");
         if (!btn) return;
         var mode = btn.getAttribute("data-mob-tab");
-        nav.querySelectorAll(".m-tab").forEach(function (x) { x.classList.toggle("active", x === btn); });
-        document.body.classList.remove("mob-view-map", "mob-view-days");
         if (mode === "intel") {
           var intelBtn = document.getElementById("btn-city-intel");
           if (intelBtn) intelBtn.click();
           return;
         }
+        document.body.classList.remove("mob-view-map", "mob-view-days");
         if (mode === "map") {
           var daysTab = document.querySelector('#tabs .tab[data-tab="days"]');
           if (daysTab) daysTab.click();
+          syncMobNav("map");
           document.body.classList.add("mob-view-map");
           if (window.TravelMap && TravelMap.invalidate) setTimeout(function () { TravelMap.invalidate(); }, 80);
           return;
         }
+        syncMobNav(mode);
         if (mode === "days") document.body.classList.add("mob-view-days");
         var targetTab = document.querySelector('#tabs .tab[data-tab="' + mode + '"]');
         if (targetTab) targetTab.click();

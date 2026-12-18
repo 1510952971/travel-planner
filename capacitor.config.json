@@ -10,5 +10,20 @@
   "android": {
     "allowMixedContent": true,
     "backgroundColor": "#EEF4FF"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 900,
+      "launchAutoHide": false,
+      "backgroundColor": "#EEF4FF",
+      "showSpinner": false,
+      "splashFullScreen": true,
+      "splashImmersive": false
+    },
+    "StatusBar": {
+      "overlaysWebView": false,
+      "style": "LIGHT",
+      "backgroundColor": "#EEF4FF"
+    }
   }
 }

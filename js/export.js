@@ -274,12 +274,16 @@
   }
 
   function downloadText(filename, text, mime) {
+    if (window.TravelMobileNative && typeof TravelMobileNative.exportTextFile === "function") {
+      return TravelMobileNative.exportTextFile(filename, text, mime);
+    }
     const blob = new Blob([text], { type: mime || "text/plain;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = filename;
     a.click();
-    URL.revokeObjectURL(a.href);
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    return Promise.resolve(true);
   }
 
   function tripToEditorialHtml(t, extra) {

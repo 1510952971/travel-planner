@@ -4632,6 +4632,32 @@ textarea {
   }
 }
 
+@media (max-width: 600px) {
+  .act-row-main {
+    grid-template-columns: 24px minmax(0, 1fr) 86px;
+    gap: 8px;
+  }
+  .act-field-note {
+    grid-column: 1 / -1;
+  }
+  .act-field-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .act-field-actions .btn-icon {
+    min-width: 36px;
+    min-height: 36px;
+  }
+  .form-grid, .rate-grid {
+    grid-template-columns: 1fr;
+  }
+  .bento-grid {
+    gap: 10px;
+  }
+}
+
 /* T3: 未定位标签与三方导航深链 */
 .act-unresolved-badge {
   display: inline-flex;
