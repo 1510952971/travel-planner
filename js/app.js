@@ -3130,6 +3130,8 @@
     setProg("pack", packPct);
     setProg("paid", paidPct);
     setProg("days", daysPct);
+    if ($("bento-bar-paid")) $("bento-bar-paid").style.height = Math.max(8, paidPct) + "%";
+    if ($("bento-bar-pack")) $("bento-bar-pack").style.height = Math.max(8, packPct) + "%";
 
     const avg = Math.round((tipsPct + packPct + paidPct + daysPct) / 4);
     const hint = $("prog-hint");
