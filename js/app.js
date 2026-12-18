@@ -2152,8 +2152,9 @@
         const hasRouteOrActs =
           (cur.destinations && cur.destinations.length > 0) ||
           (cur.days && cur.days.some((d) => d.activities && d.activities.length > 0));
-        if (autoCollapseOn && !explicitOpen && hasRouteOrActs) {
-          setConfigCollapsed(true);
+        const isMob = window.innerWidth <= 768;
+        if (autoCollapseOn && !explicitOpen && (hasRouteOrActs || isMob)) {
+          setConfigCollapsed(true, false);
         }
       } catch (_) {}
     }
@@ -2317,7 +2318,7 @@
     else sel.value = "all";
   }
 
-  function setConfigCollapsed(collapsed) {
+  function setConfigCollapsed(collapsed, persist = true) {
     const bar = $("config-rail");
     const body = $("config-bar-body");
     const btn = $("btn-config-collapse");
@@ -2328,9 +2329,11 @@
       btn.textContent = collapsed ? "▾ 展开配置" : "▴ 收起";
       btn.title = collapsed ? "展开路线与日期配置" : "折叠配置，腾出下方空间";
     }
-    try {
-      localStorage.setItem(CONFIG_COLLAPSE_KEY, collapsed ? "1" : "0");
-    } catch (_) {}
+    if (persist) {
+      try {
+        localStorage.setItem(CONFIG_COLLAPSE_KEY, collapsed ? "1" : "0");
+      } catch (_) {}
+    }
     setTimeout(() => {
       if (window.TravelMap && TravelMap.invalidate) TravelMap.invalidate();
     }, 200);

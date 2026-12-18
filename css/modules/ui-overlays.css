@@ -489,29 +489,74 @@
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
+    margin-bottom: 10px;
+  }
+  .workspace-top .trip-title-input {
+    flex: 0 0 auto;
+    width: 100%;
+    max-width: 100%;
+    min-height: 0;
+    padding: 4px 2px;
+    font-size: 1.25rem;
   }
   .trip-header-actions {
+    position: relative;
     display: flex;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    align-items: center;
+    overflow: visible;
     gap: 6px;
-    padding-bottom: 4px;
-    scrollbar-width: none;
+    padding-bottom: 2px;
   }
-  .trip-header-actions::-webkit-scrollbar {
-    display: none;
-  }
-  .trip-header-actions > .btn {
+  .trip-header-actions > .btn,
+  .trip-header-actions .top-menu-wrap,
+  .trip-header-actions .top-menu-wrap > .btn {
     flex: 0 0 auto;
+    width: auto;
+    height: auto;
+    min-height: 34px;
+    padding: 6px 11px;
+    font-size: 0.82rem;
+    line-height: 1.2;
     white-space: nowrap;
   }
+  .trip-header-actions .top-menu-wrap {
+    position: static;
+    padding: 0;
+    min-height: 0;
+  }
+  .trip-header-actions .top-menu-pop {
+    left: 0;
+    right: 0;
+    width: 100%;
+    max-width: 100%;
+  }
   .bento-grid {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .bento-card {
+    padding: 12px;
+  }
+  .bento-dial-face {
+    width: 92px;
+    height: 92px;
+  }
+  .bento-dial-meta {
+    text-align: center;
+    font-size: 0.72rem;
+    line-height: 1.35;
+    word-break: keep-all;
   }
   .bento-sliders-card {
     grid-column: 1 / -1;
-    min-height: 76px;
+    min-height: 0;
+    padding: 10px;
+  }
+  .bento-slider-col {
+    min-height: 82px;
+    border-radius: 14px;
   }
   .canvas-split {
     grid-template-columns: 1fr;
