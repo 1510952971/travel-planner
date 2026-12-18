@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="assets/vendor/leaflet/leaflet.css" />
   <link rel="stylesheet" href="css/styles.css" />
   <link rel="stylesheet" href="css/modules/ui-overlays.css" />
+  <link rel="stylesheet" href="css/modules/workspace.css" />
 </head>
 <body>
   <div class="app" id="app-shell">
@@ -28,7 +29,7 @@
         </button>
         <div class="brand-text">
           <h1 id="account-brand-name">旅途</h1>
-          <p id="account-brand-sub">点击头像登录账号</p>
+          <p id="account-brand-sub">点击头像登录</p>
         </div>
         <button type="button" class="btn btn-ghost btn-sm sidebar-toggle" id="btn-sidebar-collapse" title="收起侧栏" aria-expanded="true" aria-controls="sidebar">
           ⟨
@@ -36,8 +37,8 @@
       </div>
 
       <div class="sidebar-body">
-        <button type="button" class="btn btn-primary btn-block" id="btn-new-trip">灵感生成</button>
-        <button type="button" class="btn btn-ghost btn-block" id="btn-blank-trip">空白画布</button>
+        <button type="button" class="btn btn-primary btn-block" id="btn-new-trip">＋ 新建行程</button>
+        <button type="button" class="btn btn-ghost btn-block" id="btn-blank-trip">手动规划</button>
         <button type="button" class="btn btn-ghost btn-block sidebar-sync-btn" id="btn-collab-sync-sidebar" title="默认单机运行，配置云同步接口后可跨端同步">☁️ <span id="sidebar-sync-badge">云同步</span></button>
 
         <!-- 中间可滚动区：避免被底部导出栏遮挡（flex-1 + overflow-y） -->
@@ -72,7 +73,7 @@
         <div class="mob-top-title" id="mob-top-title">旅途 · Fluid Travel</div>
         <div class="mob-top-actions">
           <button type="button" class="btn btn-primary btn-sm hidden" id="btn-pwa-install" title="安装到手机桌面">安装</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="btn-mob-sync" title="默认单机运行，点击配置云同步接口">☁️ <span id="mobile-sync-badge">云同步</span></button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-mob-sync" title="默认单机运行，点击配置云同步接口"> <span id="mobile-sync-badge">云同步</span></button>
         </div>
       </header>
       <!-- 界面1：灵感流 -->
@@ -80,11 +81,16 @@
         <div class="inspire-stage">
           <div class="orb" id="inspire-orb" aria-hidden="true"></div>
           <h2>这周末，想去哪儿透口气？</h2>
-          <p class="lede">像扭蛋一样抽出行程。一句话描述心情与预算，我们用本地灵感引擎拼出可改的路线卡片。</p>
+          <p class="lede">写下目的地、天数和预算，生成一份可编辑的旅行计划。</p>
 
           <div class="prompt-shell">
-            <input id="inspire-prompt" placeholder="例：东京→京都 5 天环线自驾 / 有海能发呆预算 1500" autocomplete="off" />
-            <button type="button" class="btn btn-primary btn-sm" id="btn-inspire">扭一下</button>
+            <input id="inspire-prompt" aria-label="旅行想法" placeholder="上海 3 天 美食 预算 1500" autocomplete="off" />
+            <button type="button" class="btn btn-primary btn-sm" id="btn-inspire">生成行程</button>
+          </div>
+          <div id="plan-preview" hidden>
+            <label>目的地<input id="plan-stops" placeholder="城市用 → 分隔" /></label>
+            <label>天数<input type="number" min="1" max="30" required id="plan-days" /></label>
+            <label>预算（元）<input type="number" min="0" step="0.01" id="plan-budget" placeholder="不限" /></label>
           </div>
           <p class="inspire-guide-hint">
             已有别人的攻略？
@@ -109,16 +115,14 @@
       <section class="trip-view hidden" id="trip-view">
         <!-- ① 顶栏：标题 + 分组操作（清爽不拥挤） -->
         <header class="workspace-top">
-          <input class="trip-title-input" id="trip-title" placeholder="给这段旅程起个名字" />
+          <button class="drawer-trigger btn btn-ghost" aria-label="我的行程">☰</button>
+          <input aria-label="行程名称" class="trip-title-input" id="trip-title" placeholder="给这段旅程起个名字" />
           <div class="trip-header-actions">
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-collab-sync" title="默认单机运行，添加云同步接口后可跨端同步与协作">☁️ <span id="sync-status-badge">云同步</span></button>
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-city-intel" title="可复用城市攻略情报库（美食/避坑/门票/雨备）">📚 攻略库</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-guide-import-top" title="识别链接、图片、PDF、表格或文本一键导入行程">✦ 导入攻略</button>
-            <button type="button" class="btn btn-primary btn-sm" id="btn-regen" title="根据当前目的地与天数重新生成日程方案">🎲 重抽日程</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-undo" title="撤销上一步结构修改">↺ 撤销</button>
+            <button class="btn btn-ghost btn-sm" id="desktop-route">路线与日期</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-collab-sync" title="默认单机运行，添加云同步接口后可跨端同步与协作"> <span id="sync-status-badge">云同步</span></button>
 
             <div class="top-menu-wrap" id="export-menu-wrap">
-              <button type="button" class="btn btn-ghost btn-sm" id="btn-export-menu" aria-expanded="false" aria-controls="export-menu-popover">📤 导出与分享 ▾</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-export-menu" aria-expanded="false" aria-controls="export-menu-popover">分享</button>
               <div class="top-menu-popover hidden" id="export-menu-popover" role="menu">
                 <button type="button" class="top-menu-item" id="btn-export-html" role="menuitem">
                   <strong>📱 手机离线路书 (HTML)</strong>
@@ -151,11 +155,16 @@
               </div>
             </div>
 
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-app-settings" title="应用设置：外观主题、AI 大模型、地图 Key 与同步">⚙️ 设置</button>
 
             <div class="top-menu-wrap" id="more-menu-wrap">
-              <button type="button" class="btn btn-ghost btn-sm" id="btn-more-menu" aria-expanded="false" aria-controls="more-menu-popover" title="更多行程操作">⋯ 更多</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-more-menu" aria-expanded="false" aria-controls="more-menu-popover" title="更多行程操作">更多 ▾</button>
               <div class="top-menu-popover hidden" id="more-menu-popover" role="menu">
+                <button class="top-menu-item" id="edit-route">路线与日期</button>
+                <button class="top-menu-item" id="mobile-sync">云同步与协作</button>
+                <button class="top-menu-item" role="menuitem" id="btn-guide-import-top">导入攻略</button>
+                <button class="top-menu-item" role="menuitem" id="btn-regen">重新生成日程</button>
+                <button class="top-menu-item" role="menuitem" id="btn-undo">撤销结构修改</button>
+                <button class="top-menu-item" role="menuitem" id="btn-app-settings">应用设置</button>
                 <button type="button" class="top-menu-item" id="btn-ai-settings" role="menuitem">
                   <strong>🤖 AI 大模型与 ChatGPT 闭环</strong>
                   <span>配置 API Key 或免 Key 复制 Prompt 给网页版 ChatGPT</span>
@@ -182,14 +191,14 @@
           <div class="config-bar-card">
             <div class="config-bar-main">
               <div class="config-bar-title-row">
-                <span class="dest-field-label">智能路线 <em>一句话生成站序</em></span>
+                <span class="dest-field-label">路线与日期 <em>设置行程</em></span>
                 <div class="config-bar-title-actions">
                   <div class="route-mode-row" id="route-mode-row">
                     <span class="route-mode-label">路线</span>
                     <label class="route-mode-opt"><input type="radio" name="route-mode" value="linear" checked /> 线性</label>
                     <label class="route-mode-opt"><input type="radio" name="route-mode" value="loop" /> 环线</label>
                   </div>
-                  <button type="button" class="btn btn-ghost btn-sm" id="btn-config-collapse" title="折叠配置" aria-expanded="true">▴ 收起</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="btn-config-collapse" title="收起路线设置" aria-expanded="true">▴ 收起</button>
                 </div>
               </div>
 
@@ -201,14 +210,14 @@
                     type="text"
                     id="route-ai-input"
                     class="route-ai-input"
-                    placeholder="💡 输入你的旅行想法，例如：从上海出发去金华和义乌，最后去台北特种兵特游"
+                    placeholder="例如：上海 → 金华 → 义乌"
                     autocomplete="off"
                   />
                   <!-- 兼容旧 id：隐藏的 manual 输入由脚本同步 -->
                   <input type="hidden" id="trip-dest-input" />
-                  <button type="button" class="route-ai-btn" id="btn-route-ai-parse" title="AI 解析路线">
+                  <button type="button" class="route-ai-btn" id="btn-route-ai-parse" title="解析路线路线">
                     <span class="route-ai-btn-glow"></span>
-                    <span class="route-ai-btn-text">✨ AI 解析</span>
+                    <span class="route-ai-btn-text">解析路线</span>
                   </button>
                 </div>
 
@@ -279,6 +288,7 @@
                     </select>
                   </label>
                 </div>
+                <button class="btn btn-primary btn-sm" id="apply-route">按配置生成日程</button>
               </div>
             </div>
           </div>
@@ -287,16 +297,27 @@
         <!-- ③ Tab + 概览/日程等面板（在配置卡片下方） -->
         <div class="workspace-stage">
           <nav class="tabs" id="tabs" aria-label="功能页签">
+            <button type="button" class="tab hidden" data-tab="split">分账</button>
             <button type="button" class="tab active" data-tab="overview">概览</button>
-            <button type="button" class="tab" data-tab="days">日程画布</button>
-            <button type="button" class="tab" data-tab="budget">预算</button>
-            <button type="button" class="tab" data-tab="split">泡泡分账</button>
-            <button type="button" class="tab" data-tab="pack">行李</button>
-            <button type="button" class="tab" data-tab="light">光影</button>
-            <button type="button" class="tab" data-tab="gear">装备</button>
-            <button type="button" class="tab" data-tab="lens">镜头</button>
-            <button type="button" class="tab" data-tab="buddy">搭子</button>
-            <button type="button" class="tab" data-tab="notes">备忘</button>
+            <button type="button" class="tab" data-tab="days">日程</button>
+            <button type="button" class="tab" data-tab="budget">费用</button>
+            <details class="tool-group">
+              <summary>旅行助手 ▾</summary>
+              <div>
+                <button type="button" class="tab" data-tab="pack">行李</button>
+                <button type="button" class="tab" data-tab="light">光影</button>
+                <button type="button" class="tab" data-tab="gear">装备</button>
+                <button type="button" class="tab" data-tab="lens">镜头</button>
+                <button class="top-menu-item" role="menuitem" id="btn-city-intel">城市攻略库</button>
+              </div>
+            </details>
+            <details class="tool-group">
+              <summary>旅伴与备忘 ▾</summary>
+              <div>
+                <button type="button" class="tab" data-tab="buddy">搭子</button>
+                <button type="button" class="tab" data-tab="notes">备忘</button>
+              </div>
+            </details>
           </nav>
 
           <div class="mob-subpage-bar hidden" id="mob-subpage-bar">
@@ -310,9 +331,10 @@
           <!-- 天青柔光玻璃 Bento 小组件组（参考视觉语言） -->
           <div class="bento-grid" id="bento-overview-grid">
             <div class="bento-card bento-calendar-card">
-              <div class="bento-cal-ym" id="bento-cal-ym">2026 / 12</div>
-              <div class="bento-cal-num" id="bento-cal-day">1</div>
-              <div class="bento-cal-pill" id="bento-cal-next">准备出发 · 填写目的地与日程</div>
+              <div class="bento-cal-ym" id="bento-cal-ym">行程日期</div>
+              <div class="bento-cal-num" id="bento-cal-day">—</div>
+              <div class="bento-cal-pill" id="bento-cal-next">填写目的地与日程</div>
+              <button class="btn btn-primary btn-sm" id="next-stop">查看日程</button>
             </div>
             <div class="bento-card bento-dial-card">
               <div class="bento-dial-face" id="bento-sun-dial" aria-label="SunCalc 光影表盘">
@@ -327,15 +349,16 @@
             </div>
             <div class="bento-card bento-sliders-card">
               <div class="bento-slider-col" title="预算已付比例">
-                <div class="bento-slider-track"><div class="bento-slider-fill" id="bento-bar-paid" style="height:8%"></div></div>
-                <div class="bento-slider-cap">💰 预算已付</div>
+                <div class="bento-slider-track"><div class="bento-slider-fill" id="bento-bar-paid"></div></div>
+                <div class="bento-slider-cap">预算已付 <b id="paid-percent"></b></div>
               </div>
               <div class="bento-slider-col" title="行前打包完成度">
-                <div class="bento-slider-track"><div class="bento-slider-fill" id="bento-bar-pack" style="height:8%"></div></div>
-                <div class="bento-slider-cap">🎒 行李打包</div>
+                <div class="bento-slider-track"><div class="bento-slider-fill" id="bento-bar-pack"></div></div>
+                <div class="bento-slider-cap">行李打包 <b id="pack-percent"></b></div>
               </div>
             </div>
           </div>
+          <div id="journey-route" aria-label="路线概览" hidden></div>
           <div class="stat-grid">
             <div class="stat-card">
               <span class="stat-label">行程天数</span>
@@ -423,9 +446,11 @@
         <div class="panel" id="panel-days">
           <!-- 日程画布操作栏：下滑吸顶 -->
           <div class="panel-toolbar days-action-bar" id="days-action-bar">
+            <button class="btn btn-ghost btn-sm" id="photo-mode" aria-pressed="false">摄影模式</button>
+            <button class="btn btn-ghost btn-sm" id="day-options" aria-expanded="false">路线工具 ▾</button>
             <button type="button" class="btn btn-primary btn-sm" id="btn-add-day">＋ 一天</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-gen-days">按日期铺开</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-optimize-all">优化全部日路线</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-optimize-all">优化路线</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-refresh-map">刷新路线</button>
             <label class="hint-text days-action-label">
               地图显示
@@ -457,7 +482,7 @@
                 </div>
               </div>
               <div class="map-search-bar">
-                <input type="search" id="map-search-input" class="map-search-input" placeholder="搜景点/地点：西湖 / 雷峰塔 / 浅草寺（免 Key 可用）…" autocomplete="off" enterkeyhint="search" />
+                <input type="search" id="map-search-input" class="map-search-input" placeholder="搜索地点或景点" autocomplete="off" enterkeyhint="search" />
                 <button type="button" class="btn btn-ghost btn-sm" id="map-search-go">搜索</button>
                 <button type="button" class="btn btn-primary btn-sm" id="map-search-add" title="将当前选中的搜索结果加入所选日">加入当日</button>
                 <button type="button" class="btn btn-ghost btn-sm" id="map-amap-key" title="可选配置高德 JS API Key 增强国内 POI">高德Key</button>
@@ -469,6 +494,7 @@
                 默认免 Key 使用开源地图（支持全球搜点与点击选点）；配置高德 Key 可增强国内高精度 POI。未匹配地点将标记为待定位。
               </p>
             </div>
+            <div id="resize-panes" role="separator" tabindex="0" aria-orientation="vertical" aria-label="调整日程与地图宽度"></div>
             <div class="timeline-pane">
               <div id="days-container" class="days-container"></div>
             </div>
@@ -478,7 +504,8 @@
         <div class="panel" id="panel-budget">
           <div class="panel-toolbar">
             <button type="button" class="btn btn-primary btn-sm" id="btn-add-budget">＋ 记一笔</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-seed-budget">按天数生成骨架</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-seed-budget">预填预算</button>
+            <button class="btn btn-ghost btn-sm" data-open="split">分账</button>
             <div class="budget-total">合计 <strong id="budget-total">¥0</strong></div>
           </div>
           <div class="budget-charts card" style="margin-bottom:14px">
@@ -508,6 +535,7 @@
         </div>
 
         <div class="panel" id="panel-split">
+          <button class="btn btn-ghost" data-open="budget">← 返回费用</button>
           <div class="card">
             <h3>旅伴泡泡</h3>
             <div class="bubble-stage" id="bubble-stage"></div>
@@ -683,7 +711,7 @@
         <div>复制摘要</div><div>可粘贴到微信的纯文本行程</div>
         <div>多城行程</div><div>站序「省·市」或「省·市·县」（浙江·金华·义乌）；▾县 展开下辖；可重复途经</div>
         <div>侧栏</div><div>点品牌旁 ⟨ 收起；左缘 ⟩ 或按键 <kbd>[</kbd> 展开/切换</div>
-        <div>配置区</div><div>「▴ 收起」折叠配置；「✨ AI 解析」一句话生成站序卡片</div>
+        <div>配置区</div><div>「▴ 收起」折叠配置；「解析路线」一句话生成站序卡片</div>
         <div>路线卡片</div><div>水平滑动查看站点；× 删除；拖拽卡片调顺序</div>
         <div>地图选点</div><div>日程页勾选「选点」后点地图；钉点可拖；站点 ↗ 打开导航</div>
         <div>地图筛选</div><div>「地图显示」下拉：全部日 / 仅某一天</div>
@@ -837,11 +865,11 @@
 
   <!-- 手机端 (<768px) 纯底部 Tab 分页栏（4 主页 + 1 工具箱） -->
   <nav class="mobile-bottom-tabs" id="mobile-bottom-tabs" aria-label="手机端底部导航">
-    <button type="button" class="m-tab active" data-mob-tab="overview"><span>✨</span><em>概览</em></button>
-    <button type="button" class="m-tab" data-mob-tab="days"><span>🗓️</span><em>日程</em></button>
-    <button type="button" class="m-tab" data-mob-tab="map"><span>🗺️</span><em>地图</em></button>
-    <button type="button" class="m-tab" data-mob-tab="budget"><span>💰</span><em>预算</em></button>
-    <button type="button" class="m-tab" data-mob-tab="more"><span>🧩</span><em>更多</em></button>
+    <button type="button" class="m-tab active" data-mob-tab="overview"><svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 12 3l9 7v11h-7v-7h-4v7H3Z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8"/></svg><em>概览</em></button>
+    <button type="button" class="m-tab" data-mob-tab="days"><svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v16H4zM4 10h16M8 3v4m8-4v4M8 15h5" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8"/></svg><em>日程</em></button>
+    <button type="button" class="m-tab" data-mob-tab="map"><svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8"/></svg><em>地图</em></button>
+    <button type="button" class="m-tab" data-mob-tab="budget"><svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 8V5H4v15h16V8H4m16 4h-6v4h6" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8"/></svg><em>费用</em></button>
+    <button type="button" class="m-tab" data-mob-tab="more"><svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8"/></svg><em>更多</em></button>
   </nav>
 
   <!-- 手机端「更多工具箱」Bottom Sheet -->
@@ -920,153 +948,7 @@
   <script src="js/modules/intel-ui.js"></script>
   <script src="js/modules/mobile-native.js"></script>
   <script src="js/app.js"></script>
-  <script>
-    (function () {
-      var nav = document.getElementById("mobile-bottom-tabs");
-      var desktopTabs = document.getElementById("tabs");
-      var moreMask = document.getElementById("mob-more-mask");
-      var moreClose = document.getElementById("mob-more-close");
-      var moreGrid = document.getElementById("mob-more-grid");
-      var subBar = document.getElementById("mob-subpage-bar");
-      var subTitle = document.getElementById("mob-subpage-title");
-      var subBack = document.getElementById("mob-subpage-back");
-      var subSwitch = document.getElementById("mob-subpage-switch");
-      if (!nav) return;
+  <script src="js/modules/workspace.js"></script>
 
-      var TOOL_LABELS = {
-        split: "🫧 泡泡分账",
-        pack: "🧳 行李清单",
-        light: "🌅 光影时刻",
-        gear: "📷 装备库",
-        lens: "🔭 镜头焦段",
-        buddy: "🤝 搭子分工",
-        notes: "📝 备忘录"
-      };
-
-      function syncMobNav(mode) {
-        nav.querySelectorAll(".m-tab").forEach(function (x) {
-          x.classList.toggle("active", x.getAttribute("data-mob-tab") === mode);
-        });
-      }
-
-      function syncSubBar(tab) {
-        if (subBar) {
-          var isSub = !!TOOL_LABELS[tab];
-          subBar.classList.toggle("hidden", !isSub);
-          if (isSub && subTitle) subTitle.textContent = TOOL_LABELS[tab];
-        }
-        if (moreGrid) {
-          moreGrid.querySelectorAll(".mob-more-card").forEach(function (card) {
-            card.classList.toggle("is-active", card.getAttribute("data-mob-tool") === tab);
-          });
-        }
-      }
-
-      var lastMoreOpener = null;
-
-      function openMore() {
-        if (!moreMask) return;
-        lastMoreOpener = document.activeElement;
-        moreMask.classList.remove("hidden");
-        var firstCard = moreGrid && moreGrid.querySelector(".mob-more-card");
-        if (firstCard && typeof firstCard.focus === "function") firstCard.focus();
-      }
-
-      function closeMore() {
-        if (!moreMask) return;
-        moreMask.classList.add("hidden");
-        if (lastMoreOpener && typeof lastMoreOpener.focus === "function") {
-          lastMoreOpener.focus();
-          lastMoreOpener = null;
-        }
-      }
-
-      document.addEventListener("travel-tab-changed", function (ev) {
-        var tab = ev && ev.detail && ev.detail.name;
-        syncSubBar(tab);
-      });
-
-      if (moreClose) moreClose.addEventListener("click", closeMore);
-      if (moreMask) {
-        moreMask.addEventListener("click", function (ev) {
-          if (ev.target === moreMask) closeMore();
-        });
-      }
-      if (subSwitch) subSwitch.addEventListener("click", openMore);
-      if (subBack) {
-        subBack.addEventListener("click", function () {
-          var ov = nav.querySelector('.m-tab[data-mob-tab="overview"]');
-          if (ov) ov.click();
-        });
-      }
-
-      if (moreGrid) {
-        moreGrid.addEventListener("click", function (ev) {
-          var card = ev.target.closest("[data-mob-tool]");
-          if (!card) return;
-          var tool = card.getAttribute("data-mob-tool");
-          closeMore();
-          if (tool === "intel") {
-            var intelBtn = document.getElementById("btn-city-intel");
-            if (intelBtn) intelBtn.click();
-            return;
-          }
-          document.body.classList.remove("mob-view-map", "mob-view-days");
-          var targetTab = document.querySelector('#tabs .tab[data-tab="' + tool + '"]');
-          if (targetTab) targetTab.click();
-          syncMobNav("more");
-          syncSubBar(tool);
-          if (window.innerWidth <= 768) {
-            window.scrollTo({ top: 0, behavior: "smooth" });
-          }
-        });
-      }
-
-      if (desktopTabs) {
-        desktopTabs.addEventListener("click", function (ev) {
-          var t = ev.target.closest(".tab[data-tab]");
-          if (!t) return;
-          var tab = t.getAttribute("data-tab");
-          document.body.classList.remove("mob-view-map", "mob-view-days");
-          if (tab === "days") document.body.classList.add("mob-view-days");
-          if (tab === "overview" || tab === "days" || tab === "budget") {
-            syncMobNav(tab);
-            syncSubBar(null);
-          } else if (TOOL_LABELS[tab]) {
-            syncMobNav("more");
-            syncSubBar(tab);
-          }
-        });
-      }
-
-      nav.addEventListener("click", function (ev) {
-        var btn = ev.target.closest("[data-mob-tab]");
-        if (!btn) return;
-        var mode = btn.getAttribute("data-mob-tab");
-        if (mode === "more") {
-          openMore();
-          return;
-        }
-        document.body.classList.remove("mob-view-map", "mob-view-days");
-        if (mode === "map") {
-          var daysTab = document.querySelector('#tabs .tab[data-tab="days"]');
-          if (daysTab) daysTab.click();
-          syncMobNav("map");
-          syncSubBar(null);
-          document.body.classList.add("mob-view-map");
-          if (window.TravelMap && TravelMap.invalidate) setTimeout(function () { TravelMap.invalidate(); }, 80);
-          return;
-        }
-        syncMobNav(mode);
-        syncSubBar(null);
-        if (mode === "days") document.body.classList.add("mob-view-days");
-        var targetTab = document.querySelector('#tabs .tab[data-tab="' + mode + '"]');
-        if (targetTab) targetTab.click();
-        if (window.innerWidth <= 768) {
-          window.scrollTo({ top: 0, behavior: "smooth" });
-        }
-      });
-    })();
-  </script>
 </body>
 </html>

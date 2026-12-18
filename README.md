@@ -81,9 +81,21 @@ docker compose up -d --build
 python -m pytest -q
 ```
 
+浏览器回归测试覆盖 360 至 1440 像素的 11 种视口，检查行程解析、站点编辑、地图分页和记账。未安装 Playwright 时会跳过此项。运行方式如下。
+
+```bash
+python -m pip install playwright
+python -m playwright install chromium
+python -m pytest -q tests/test_workspace_ui.py
+```
+
+Windows 已安装 Edge 时可省略 Chromium 安装步骤，在 PowerShell 设置 `$env:TRAVEL_BROWSER_CHANNEL="msedge"` 后运行测试。
+
 ---
 
 ## 项目边界与文档索引
+
+- [旅途多端界面审查与优化建议（Word）](docs/旅途多端界面审查与优化建议.docx)
 
 - **[docs/项目身份与GitHub换机说明.md](docs/项目身份与GitHub换机说明.md)**：路径隔离与 GitHub 推送规范
 - **[docs/supervise/SPEC.md](docs/supervise/SPEC.md)**：系统架构、接口契约与红线约束

@@ -1304,7 +1304,9 @@
     // —— 步骤 A：清洗干扰词 ——
     // 时间序：第一天 / 第2日 / 次日 / 首日 …
     let cleaned = raw
-      .replace(/[第次首]?[一二三四五六七八九十百零〇两\d]+[天日站]?/g, " ")
+      .replace(/预算\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:元|块)?|\d+\s*(?:块|元|人)/g, " ")
+      .replace(/第?[一二三四五六七八九十百零〇两\d]+\s*(?:天|日游|晚)|第[一二三四五六七八九十百零〇两\d]+[日站]/g, " ")
+      .replace(/周末|美食向?|深度游?|亲子游?|拍照打卡|拍照|摄影|特种兵|均衡游?|有海|能发呆|发呆/g, " ")
       .replace(/明天|后天|今天|大后天|当天|当日|隔天|隔日/g, " ")
       .replace(/\d+\s*[天日]/g, " ")
       // 动作 / 介词 / 行程套话
@@ -2135,7 +2137,7 @@
     const shell = document.getElementById("app-shell");
     if (shell) {
       shell.classList.toggle("has-active-trip", has);
-      if (window.innerWidth <= 768) {
+      if (window.innerWidth < 1100) {
         shell.classList.remove("mob-sidebar-open");
         const bd = $("mob-sidebar-backdrop");
         if (bd) bd.classList.add("hidden");
@@ -2152,7 +2154,7 @@
         const hasRouteOrActs =
           (cur.destinations && cur.destinations.length > 0) ||
           (cur.days && cur.days.some((d) => d.activities && d.activities.length > 0));
-        const isMob = window.innerWidth <= 768;
+        const isMob = window.innerWidth < 768;
         if (autoCollapseOn && !explicitOpen && (hasRouteOrActs || isMob)) {
           setConfigCollapsed(true, false);
         }
@@ -2193,6 +2195,7 @@
       if (window.TravelMap && TravelMap.setPickMode) TravelMap.setPickMode(false);
     }
     if (name === "overview") {
+      if (activeTrip()) renderJourneySummary(activeTrip());
       loadWeather(false);
     }
     if (name === "light") refreshLightPanel();
@@ -2517,7 +2520,7 @@
 
     if (!destinations.length) {
       let fallback = "";
-      if (/厦门|三亚|青岛|沙滩/.test(t)) fallback = "厦门";
+      if (/厦门|三亚|青岛|沙滩|有海/.test(t)) fallback = "厦门";
       else if (/京都|和服|古都/.test(t)) fallback = "京都";
       else if (/东京|涩谷|动漫/.test(t)) fallback = "东京";
       else if (/成都|火锅|熊猫|川西/.test(t)) fallback = "成都";
@@ -2535,7 +2538,7 @@
     // 字面量保留，不走 toProvinceCityLabel
 
     let days = 3;
-    const dm = t.match(/(\d+)\s*天/);
+    const dm = t.match(/(\d+)\s*[天日]/);
     if (dm) days = Math.min(30, Math.max(1, Number(dm[1])));
     else if (/周末/.test(t)) days = 2;
     else if (/一日|一天/.test(t)) days = 1;
@@ -2552,7 +2555,7 @@
     else if (/拍|出片|ins|照片/.test(t)) style = "photo";
 
     let budgetHint = null;
-    const bm = t.match(/预算\s*(\d+)/) || t.match(/(\d{3,5})\s*块/);
+    const bm = t.match(/预算\s*[¥￥]?\s*(\d+)/) || t.match(/(\d{3,5})\s*块/);
     if (bm) budgetHint = Number(bm[1]);
 
     const routeMode = /环线|绕一圈|闭环|回程回|自驾环/.test(t) ? "loop" : "linear";
@@ -2561,15 +2564,37 @@
     return { destination, destinations, days, style, budgetHint, routeMode, prompt: t };
   }
 
+  function previewPlan() {
+    const text = $("inspire-prompt").value.trim();
+    $("plan-preview").hidden = !text;
+    if (!text) return;
+    const plan = parseInspirePrompt(text);
+    $("plan-stops").value = plan.destination;
+    $("plan-days").value = plan.days;
+    $("plan-budget").value = plan.budgetHint || "";
+    document.querySelectorAll("#mood-chips .chip").forEach(chip =>
+      chip.classList.toggle("active", chip.dataset.style === plan.style));
+  }
+
   function runGacha() {
     if (!window.TravelGenerator) {
       toast("灵感引擎未加载");
       return;
     }
+    const parsed = parseInspirePrompt($("inspire-prompt").value);
+    if (!$("plan-preview").hidden) {
+      const stops = $("plan-stops").value.split(/→|->|[,，、]/).map(x => x.trim()).filter(Boolean);
+      if (!stops.length) return $("plan-stops").focus();
+      if (!$("plan-days").reportValidity() || !$("plan-budget").reportValidity()) return;
+      parsed.destinations = stops;
+      parsed.destination = stops.join(" → ");
+      parsed.days = Number($("plan-days").value) || parsed.days;
+      parsed.style = document.querySelector("#mood-chips .active").dataset.style;
+      parsed.budgetHint = Number($("plan-budget").value) || null;
+    }
     const deck = $("gacha-deck");
     deck.innerHTML =
-      '<div class="gacha-loading">扭蛋中<span>.</span><span>.</span><span>.</span></div>';
-    const parsed = parseInspirePrompt($("inspire-prompt").value);
+      '<div class="gacha-loading">正在规划<span>.</span><span>.</span><span>.</span></div>';
     const orb = $("inspire-orb");
     orb.classList.add("is-spinning");
     hapticLight();
@@ -2646,8 +2671,8 @@
       '<div class="gacha-meta"></div>' +
       '<div class="gacha-preview"></div>' +
       '<div class="gacha-actions">' +
-      '<button type="button" class="btn btn-ghost btn-sm" id="gacha-pass">→ 丢掉</button>' +
-      '<button type="button" class="btn btn-primary btn-sm" id="gacha-keep">← 收藏</button>' +
+      '<button type="button" class="btn btn-ghost btn-sm" id="gacha-pass">丢弃</button>' +
+      '<button type="button" class="btn btn-primary btn-sm" id="gacha-keep">收藏并查看日程</button>' +
       "</div>";
     card.querySelector("h3").textContent = gen.title;
     card.querySelector(".gacha-meta").textContent = [
@@ -2669,8 +2694,9 @@
     deck.appendChild(stack);
     const hint = document.createElement("div");
     hint.className = "gacha-hint";
-    hint.textContent = "手指按住卡片左右滑 · 或点下方按钮";
+    hint.textContent = "左滑收藏，右滑丢弃";
     deck.appendChild(hint);
+    deck.scrollIntoView({ block: "nearest", behavior: "smooth" });
 
     const dismiss = (dir) => {
       hapticLight();
@@ -2681,7 +2707,7 @@
         } else {
           deck.innerHTML = "";
           lastGacha = null;
-          toast("已丢掉，再扭一次");
+          toast("已丢弃，可以调整偏好后重新生成");
         }
       }, 320);
     };
@@ -2781,7 +2807,7 @@
     renderAll();
     switchTab("days");
     hapticOk();
-    toast("已收藏 · 地图连线中");
+    toast("行程已收藏");
     scheduleMapRefresh(true);
   }
 
@@ -3095,8 +3121,48 @@
       inp.checked = !!(t.tips && t.tips[inp.getAttribute("data-tip")]);
     });
 
+    renderJourneySummary(t);
     renderProgress(t, budgetSum, acts);
     renderReminds(t);
+  }
+
+  function renderJourneySummary(t) {
+    const now = new Date();
+    const today = fmtDate(now);
+    const days = t.days || [];
+    const route = $("journey-route");
+    const cities = getDestinations(t);
+    route.hidden = cities.length < 2;
+    route.replaceChildren(...cities.map(city => {
+      const label = document.createElement("span");
+      label.textContent = city;
+      return label;
+    }));
+    const stops = days.flatMap(day => (day.activities || [])
+      .filter(a => a.place).map(act => ({ day, act })));
+    const next = stops.find(({day, act}) => day.date > today ||
+      (day.date === today && (parseTimeToMin(act.time) ?? 1440) >= now.getHours()*60 + now.getMinutes()));
+    const stop = next || stops[0];
+    const date = stop?.day.date || t.startDate;
+    $("bento-cal-ym").textContent = date ? date.slice(0, 7).replace("-", " / ") : "未定日期";
+    $("bento-cal-day").textContent = date ? date.slice(8) : "—";
+    $("bento-cal-next").textContent = stop
+      ? [next ? "下一站" : "首站", stop.act.time, stop.act.place].filter(Boolean).join(" · ")
+      : "还没有安排站点";
+    $("next-stop").textContent = stop ? "开始导航" : "安排日程";
+    $("next-stop").onclick = () => stop ? openNavForActivity(stop.act, stop.day, t) : switchTab("days");
+    const coords = stop && hasValidActCoords(stop.act)
+      ? [Number(stop.act.lat), Number(stop.act.lng)]
+      : window.TravelMap?.knownCityCenter?.(stop?.day.city || primaryCity(t));
+    const events = coords && date && window.TravelAstro?.solarEvents(...coords, date);
+    const sunset = events?.sunset;
+    const valid = sunset && Number.isFinite(sunset.getTime());
+    $("bento-dial-hand").hidden = !valid;
+    $("bento-dial-city").textContent = valid ? "日落" : "光影";
+    $("bento-dial-meta").textContent = valid
+      ? "日落 " + TravelAstro.fmtHM(sunset) + " · 设备时间" : "定位后显示日落";
+    if (valid) $("bento-dial-hand").style.transform =
+      "rotate(" + (sunset.getHours() * 30 + sunset.getMinutes() / 2) + "deg)";
   }
 
   function renderProgress(t, budgetSum, acts) {
@@ -3130,8 +3196,8 @@
     setProg("pack", packPct);
     setProg("paid", paidPct);
     setProg("days", daysPct);
-    if ($("bento-bar-paid")) $("bento-bar-paid").style.height = Math.max(8, paidPct) + "%";
-    if ($("bento-bar-pack")) $("bento-bar-pack").style.height = Math.max(8, packPct) + "%";
+    $("bento-bar-paid").style.width = $("paid-percent").textContent = paidPct + "%";
+    $("bento-bar-pack").style.width = $("pack-percent").textContent = packPct + "%";
 
     const avg = Math.round((tipsPct + packPct + paidPct + daysPct) / 4);
     const hint = $("prog-hint");
@@ -3385,7 +3451,7 @@
     const days = t.days || [];
     if (!days.length) {
       box.innerHTML =
-        '<p class="hint-text">画布还是空的。试「重抽日程」或首页扭蛋。</p>';
+        '<p class="hint-text">点击「＋ 一天」添加日程，或在「更多」中设置路线和日期。</p>';
       return;
     }
     days.forEach((day, di) => {
@@ -3515,7 +3581,14 @@
         renderOverview(t);
         scheduleMapRefresh(true);
       });
-      tools.append(btnToggle, btnUp, btnDown, btnCopy, btnOpt, delDay);
+      const editDay = miniBtn("编辑", "修改日期、城市和日程顺序", () => {
+        const active = head.classList.toggle("edit-day");
+        editDay.textContent = active ? "完成" : "编辑";
+        editDay.setAttribute("aria-expanded", String(active));
+      });
+      editDay.classList.add("edit-day-btn");
+      editDay.setAttribute("aria-expanded", "false");
+      tools.append(btnToggle, editDay, btnUp, btnDown, btnCopy, btnOpt, delDay);
       head.append(badge, titleIn, sum, dateIn);
       if (dests.length > 1 || day.city) head.appendChild(citySel);
       head.appendChild(tools);
@@ -3643,6 +3716,8 @@
     });
   }
 
+  const editingStops = new WeakSet();
+
   function activityRow(t, day, act, ai, di, hasConflict) {
     const row = document.createElement("div");
     row._actRef = act;
@@ -3759,6 +3834,11 @@
     locateBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       if (window.TravelMap && TravelMap.focusActivity) {
+        if (window.innerWidth < 768 && hasValidActCoords(act)) {
+          document.querySelector('[data-mob-tab="map"]').click();
+          setTimeout(() => TravelMap.focusActivity(di, ai), 150);
+          return;
+        }
         if (!TravelMap.focusActivity(di, ai)) {
           toast("该站尚无真实坐标，可点地图选点或搜索补充");
         }
@@ -4011,7 +4091,36 @@
       });
     });
 
-    row.append(main, extra);
+    const summary = document.createElement("div");
+    summary.className = "stop-summary";
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "stop-info";
+    const clock = document.createElement("time");
+    const name = document.createElement("strong");
+    const detail = document.createElement("small");
+    edit.append(clock, name, detail);
+    const go = miniBtn("导航", "打开导航", () => openNavForActivity(act, day, t));
+    const done = miniBtn("完成", "收起编辑", () => setEditing(false));
+    actions.append(done);
+    summary.append(edit, go);
+    row.prepend(summary);
+    function setEditing(open) {
+      if (open) editingStops.add(act);
+      else editingStops.delete(act);
+      row.classList.toggle("editing", open);
+      edit.setAttribute("aria-expanded", String(open));
+      clock.textContent = act.time || "待定";
+      name.textContent = act.place || "添加地点";
+      detail.textContent = [act.isPhotoSpot ? "摄影机位" : "", act.note].filter(Boolean).join(" · ");
+    }
+    edit.onclick = () => {
+      setEditing(!editingStops.has(act));
+      if (editingStops.has(act)) place.focus({ preventScroll: true });
+    };
+    row.addEventListener("input", () => setEditing(true));
+    row.addEventListener("change", () => setEditing(true));
+    setEditing(editingStops.has(act) || !act.place);
     return row;
   }
 
@@ -4347,6 +4456,14 @@
       .join("");
   }
 
+  function refreshAmount(t) {
+    const total = t.budget.reduce((sum, item) => sum + toCNY(item.amount, item.currency), 0);
+    $("budget-total").textContent = "¥" + formatMoney(total);
+    renderBudgetCharts(t);
+    renderOverview(t);
+    renderSplit(t);
+  }
+
   function renderBudget(t) {
     const tbody = $("budget-tbody");
     tbody.innerHTML = "";
@@ -4400,9 +4517,7 @@
       amt.addEventListener("input", () => {
         b.amount = Number(amt.value) || 0;
         touch(t);
-        renderBudget(t);
-        renderOverview(t);
-        renderSplit(t);
+        refreshAmount(t);
       });
       tdAmt.appendChild(amt);
 
@@ -4418,9 +4533,7 @@
       cur.addEventListener("change", () => {
         b.currency = cur.value;
         touch(t);
-        renderBudget(t);
-        renderOverview(t);
-        renderSplit(t);
+        refreshAmount(t);
       });
       tdCur.appendChild(cur);
 
@@ -4441,6 +4554,7 @@
       paid.addEventListener("change", () => {
         b.paid = paid.checked;
         touch(t);
+        renderOverview(t);
       });
       tdPaid.appendChild(paid);
 
@@ -4459,6 +4573,31 @@
       tdDel.appendChild(del);
 
       tr.append(tdDay, tdCat, tdNote, tdAmt, tdCur, tdPayer, tdPaid, tdDel);
+      const compact = document.createElement("td");
+      compact.className = "bill-summary";
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.setAttribute("aria-expanded", "false");
+      const desc = document.createElement("strong");
+      const money = document.createElement("b");
+      const meta = document.createElement("small");
+      toggle.append(desc, money, meta);
+      compact.append(toggle);
+      tr.prepend(compact);
+      function updateBill() {
+        desc.textContent = [sel.value, note.value].filter(Boolean).join(" · ");
+        money.textContent = cur.value + " " + Number(amt.value).toLocaleString("zh-CN",{maximumFractionDigits:2});
+        meta.textContent = [daySel.selectedOptions[0]?.text, payer.value, paid.checked ? "已付" : "未付"].filter(Boolean).join(" · ");
+      }
+      ["日期","类别","说明","金额","币种","付款人","已付","删除"].forEach((label, index) => {
+        const cell = tr.cells[index + 1];
+        cell.dataset.label = label;
+        cell.firstElementChild.setAttribute("aria-label", label);
+      });
+      toggle.onclick = () => toggle.setAttribute("aria-expanded", String(tr.classList.toggle("editing")));
+      tr.addEventListener("input", updateBill);
+      tr.addEventListener("change", updateBill);
+      updateBill();
       tbody.appendChild(tr);
     });
     $("budget-total").textContent = "¥" + formatMoney(sum);
@@ -5326,6 +5465,7 @@
     save();
     renderAll();
     switchTab("overview");
+    setConfigCollapsed(false, false);
     toast("空白画布");
   }
 
@@ -5364,6 +5504,7 @@
     renderAll();
     switchTab("days");
     hapticOk();
+    setConfigCollapsed(true, false);
     toast("已重抽");
     scheduleMapRefresh(true);
   }
@@ -5578,19 +5719,21 @@
     bindFields();
 
     $("btn-new-trip").addEventListener("click", () => {
+      $("mob-sidebar-backdrop").click();
       if (activeTrip()) {
         state.activeId = null;
         save();
         renderAll();
       }
       $("inspire-prompt").focus();
-      toast("在首页输入心情，扭一下");
+      toast("输入目的地和天数，生成行程");
     });
     $("btn-new-trip-empty"); // may not exist
     $("btn-blank-trip").addEventListener("click", createBlank);
+    $("inspire-prompt").addEventListener("input", previewPlan);
     $("btn-inspire").addEventListener("click", runGacha);
     $("inspire-prompt").addEventListener("keydown", (e) => {
-      if (e.key === "Enter") runGacha();
+      if (e.key === "Enter" && !e.isComposing) runGacha();
     });
 
     document.querySelectorAll("#mood-chips .chip").forEach((chip) => {
@@ -5617,7 +5760,8 @@
     if ($("btn-sidebar-collapse")) {
       $("btn-sidebar-collapse").addEventListener("click", (e) => {
         e.stopPropagation();
-        setSidebarCollapsed(true);
+        if (window.innerWidth < 1100) $("mob-sidebar-backdrop").click();
+        else setSidebarCollapsed(true);
         hapticLight();
       });
     }
@@ -5640,6 +5784,19 @@
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       e.preventDefault();
       toggleSidebar();
+    });
+    $("edit-route").addEventListener("click", () => {
+      if (document.body.classList.contains("mob-view-map")) switchTab("days");
+      setConfigCollapsed(false, false);
+      $("config-rail").scrollIntoView({ block: "start" });
+      $("route-ai-input").focus({ preventScroll: true });
+    });
+    $("apply-route").addEventListener("click", () => {
+      if (!getDestinations(activeTrip()).length && $("route-ai-input").value.trim()) {
+        $("btn-route-ai-parse").click();
+        return;
+      }
+      regenActive();
     });
     $("btn-regen").addEventListener("click", regenActive);
     $("btn-delete-trip").addEventListener("click", () => {
@@ -5815,6 +5972,11 @@
       renderBudget(t);
       renderOverview(t);
       renderSplit(t);
+      const last = $("budget-tbody").lastElementChild;
+      const summary = last.querySelector(".bill-summary button");
+      if (summary.offsetWidth) summary.click();
+      last.querySelector('input[type="number"]').select();
+      last.scrollIntoView({block: "center"});
       hapticLight();
     });
 

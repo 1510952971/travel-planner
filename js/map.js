@@ -1783,6 +1783,7 @@
     invalidate,
     destroy,
     cityCenter,
+    knownCityCenter,
     geocode,
     reverseGeocode,
     searchPlaces,

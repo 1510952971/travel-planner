@@ -419,7 +419,7 @@
   line-height: 1.55;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 767px) {
   .mobile-top-bar {
     position: sticky;
     top: 0;
@@ -451,6 +451,8 @@
     gap: 4px;
     flex-shrink: 0;
   }
+}
+@media (max-width: 1099px) {
   .mob-sidebar-backdrop {
     position: fixed;
     inset: 0;
@@ -485,6 +487,8 @@
     transform: translateX(0);
     pointer-events: auto;
   }
+}
+@media (max-width: 767px) {
   .workspace-top {
     flex-direction: column;
     align-items: stretch;
@@ -745,7 +749,7 @@
   }
 }
 
-@media (min-width: 769px) {
+@media (min-width: 768px) {
   .mob-subpage-bar {
     display: none !important;
   }

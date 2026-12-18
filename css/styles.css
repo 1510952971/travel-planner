@@ -2988,7 +2988,7 @@ textarea {
 
 .days-action-label {
   margin: 0 !important;
-  display: inline-flex !important;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
   white-space: nowrap;
@@ -3487,7 +3487,7 @@ textarea {
   border: none !important;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 767px) {
   .config-meta-grid {
     grid-template-columns: 1fr 1fr;
   }
@@ -3499,7 +3499,7 @@ textarea {
 }
 
 /* 平板及以下：允许整页滚动 */
-@media (max-width: 960px) {
+@media (max-width: 767px) {
   html, body {
     overflow: auto;
     height: auto;
@@ -4587,7 +4587,7 @@ textarea {
   .day-body { max-height: none !important; padding: 12px !important; }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 767px) {
   .app { grid-template-columns: 1fr; }
   .sidebar {
     position: relative;
@@ -4849,7 +4849,7 @@ textarea {
   background: rgba(15, 23, 42, 0.45);
 }
 
-@media (max-width: 768px) {
+@media (max-width: 767px) {
   .photo-spot-grid {
     grid-template-columns: 1fr;
   }
